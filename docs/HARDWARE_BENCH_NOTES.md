@@ -264,6 +264,32 @@ and emergency release under manufacturer firmware, but had not confirmed an
 antenna-side aux action. Thus the manufacturer firmware's normal operation
 does not establish that it supports the GPIO9 reconfiguration tested here.
 
+### Board photographs, 27 October 2026
+
+The owner photographed the inspected V1 out of its tray
+(`images/board-v1-back.jpg`; location metadata removed). The photos are
+visual only; nothing was measured or powered.
+
+- **Module pads.** The legend on the module's antenna-end overhang names the
+  six far-edge pads. The front photo shows those pads as castellations
+  soldered to the carrier at the module's right edge, next to R9 and R10.
+  In the ESP-12F's standard order, with the antenna to the left as on the
+  front photo, they run top to bottom `SCLK`, `MOSI`, `GPIO10`, `GPIO9`,
+  `MISO`, `CS0`. Before using that order, confirm it against the module
+  datasheet, or by reading near-zero ohms from the emergency tip to the
+  `GPIO10` castellation.
+- **Jack contacts.** Each 3.5 mm socket has three through-hole pads, so each
+  has a third contact besides tip and sleeve. Its function (ring, or a
+  switch that changes on plug insertion) is unknown.
+- **Copper.** One back-side trace runs from beside the antenna-side jack down
+  to a via toward the module; its source pad is not clear in the photo.
+  The rest of the visible back is pour, vias and leftover tray filament.
+
+Next unpowered checks, all power disconnected and the lock unplugged:
+auxiliary tip → `GPIO9` castellation (expected near 0 Ω if it is routed
+directly); emergency tip → `GPIO10` castellation; and each jack's third pad
+to tip, sleeve, GND and 3V3, with and without a plug inserted.
+
 ## V2 jack inputs
 
 On 20 October 2026, one unloaded V2 ran a temporary web-installed input

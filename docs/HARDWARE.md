@@ -54,8 +54,23 @@ pack, never from a mains adapter ([safety notice](../SAFETY.md#battery-power-onl
 
 The plastic tray around the V1 PCB is a 3D-printed enclosure that opens at
 the top-right; it is not part of the electrical contract. On the inspected
-unit the PCB is glued into the tray, so the module's bottom pad row cannot be
-reached without removing the board.
+unit the PCB was glued into the tray; it has since been taken out, and the
+hatched gray patch at the top-left of the back photo below is leftover tray
+filament, not copper.
+
+![MagBound Smart Timer V1 — back, out of its tray](../images/board-v1-back.jpg)
+
+The back is flipped top to bottom relative to the front photo: the jacks are
+at the top, the ESP-12F still sits on the left, and the power-input socket's
+three slotted pads are at the right. The black overhang at the left is the
+module's antenna end. Its printed legend (`CS0`, `MISO`, `GPIO9`, `GPIO10`,
+`MOSI`, `SCLK`) only names the six pads at the module's far short edge. Those
+pads are the castellations visible from the front at the module's right edge,
+next to R9 and R10, so they can be probed without desoldering. Each 3.5 mm
+jack has **three** through-hole pads, so each socket has a third contact
+besides tip and sleeve whose connection is still untraced. The three pads at
+the bottom-left are the `TX RX GND` header, and the square-and-round pair at
+the bottom center is the 2-pin lock-output connector.
 
 #### V1 UART service
 
@@ -292,7 +307,10 @@ lists GPIO9 as pin 18, `SDIO_DATA_2`, whose functions include `SPIHD`, the
 flash HOLD line. If the module routes it to the flash chip's HOLD pin,
 releasing it from the flash controller lets R9 pull HOLD low, which stalls
 flash reads and matches both resets. Confirm that module routing before
-relying on it. Until then, treat the V1 auxiliary jack as
+relying on it. The module's `GPIO9` castellation can be reached from the
+front for an unpowered continuity check; see the
+[bench notes](HARDWARE_BENCH_NOTES.md#board-photographs-27-october-2026).
+Until then, treat the V1 auxiliary jack as
 unusable and never drive anything into it. The manufacturer `0.3.0` firmware
 reads only GPIO5 and GPIO10.
 
