@@ -372,6 +372,62 @@ int main() {
     assert(!linked.isOpen());
   }
 
+  {
+    // A deadline that has passed before the loop's tick() ran (a stall, or
+    // V2's backstop grace) is an expiry: Adjust in either direction and
+    // setRemaining with any value release the lock, as pause() does, and
+    // never set a new deadline.
+    const auto expectOverdueRelease = [](TimerController& overdue,
+                                         uint32_t nowMs) {
+      assert(overdue.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+      assert(overdue.snapshot(nowMs).lastReleaseReason == ReleaseReason::Expired);
+      assert(overdue.eventAt(overdue.eventCount() - 1).type == TimerEventType::Expired);
+      overdue.tick(nowMs + 600000);
+      assert(overdue.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+    };
+    TimerController overdue;
+    overdue.begin();
+    assert(overdue.start(1000, 2000));
+    assert(pinValues[Hardware::kLockPinA] == HIGH);
+    assert(!overdue.adjust(60000, 3000));
+    expectOverdueRelease(overdue, 3000);
+
+    assert(overdue.start(1000, 10000));
+    assert(!overdue.adjust(-500, 11000));  // exactly at the deadline
+    expectOverdueRelease(overdue, 11000);
+
+    assert(overdue.start(1000, 20000));
+    assert(!overdue.setRemaining(60000, 25000));
+    expectOverdueRelease(overdue, 25000);
+
+    assert(overdue.start(1000, 30000));
+    assert(!overdue.setRemaining(0, 32000));  // even an invalid duration
+    expectOverdueRelease(overdue, 32000);
+
+    // Controls locked or the emergency input asserted do not keep it engaged.
+    assert(overdue.start(1000, 40000));
+    assert(overdue.setSealed(true, 40100));
+    assert(!overdue.adjust(60000, 42000));
+    expectOverdueRelease(overdue, 42000);
+
+    // Across the uint32 millis() wrap.
+    assert(overdue.start(1000, 0xFFFFFF00u));
+    assert(!overdue.adjust(60000, 0x00000400u));
+    expectOverdueRelease(overdue, 0x00000400u);
+
+    // One millisecond before the deadline the session is still running and
+    // both commands apply; a paused session has no deadline to pass.
+    assert(overdue.start(1000, 50000));
+    assert(overdue.adjust(1000, 50999));
+    assert(overdue.snapshot(50999).remainingMs == 1001);
+    assert(overdue.setRemaining(1000, 51999));  // 1 ms left
+    assert(overdue.pause(52998));
+    assert(overdue.adjust(60000, 900000));
+    assert(overdue.setRemaining(5000, 900000));
+    assert(overdue.snapshot(900000).state == TimerState::Paused);
+    assert(overdue.stop(false, 900000));
+  }
+
 #if defined(SMART_TIMER_HARDWARE_V2)
   {
     // The deadline backstop is armed for the next timed release, follows

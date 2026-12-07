@@ -128,6 +128,12 @@ bool TimerController::start(uint32_t durationMs, uint32_t nowMs) {
 
 bool TimerController::setRemaining(uint32_t durationMs, uint32_t nowMs) {
   settleBackstop(nowMs);
+  // A deadline that has passed before tick() ran is an expiry, as in pause():
+  // release instead of setting a new deadline.
+  if (state_ == TimerState::Running && remainingAt(nowMs) == 0) {
+    release(ReleaseReason::Expired, nowMs);
+    return false;
+  }
   if (durationMs == 0 || durationMs > Hardware::kMaximumDurationMs || sealed_ ||
       emergencyInputActive()) {
     return false;
@@ -196,6 +202,11 @@ bool TimerController::resume(uint32_t nowMs) {
 
 bool TimerController::adjust(int32_t deltaMs, uint32_t nowMs) {
   settleBackstop(nowMs);
+  // As in setRemaining(): an overdue session is released, never extended.
+  if (state_ == TimerState::Running && remainingAt(nowMs) == 0) {
+    release(ReleaseReason::Expired, nowMs);
+    return false;
+  }
   if (state_ == TimerState::Open || sealed_) {
     return false;
   }

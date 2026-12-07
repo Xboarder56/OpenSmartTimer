@@ -350,6 +350,44 @@ int main() {
            TimerCommandResult::ControlsLocked);
   }
 
+  {
+    // A session whose deadline passed before the loop's tick() ran has
+    // expired. Adjust either way releases it with reason Expired instead of
+    // extending it, and reports invalid_state like Pause does: the command
+    // was not applied (the released lock shows in the resulting state).
+    TimerController overdueTimer;
+    overdueTimer.begin();
+    TimerCommandAuthority overdue(overdueTimer);
+    overdue.begin(kBootId);
+    for (const int32_t delta : {60000, -500}) {
+      expect(overdue.execute(command(TimerCommandOp::Start, 1000), 1000),
+             TimerCommandResult::Applied, true);
+      expect(overdue.execute(command(TimerCommandOp::Adjust, delta), 2500),
+             TimerCommandResult::InvalidState);
+      assert(overdueTimer.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+      assert(overdueTimer.snapshot(2500).lastReleaseReason ==
+             ReleaseReason::Expired);
+    }
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 3000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Pause), 4000),
+           TimerCommandResult::InvalidState);
+    assert(overdueTimer.isOpen() &&
+           overdueTimer.snapshot(4000).lastReleaseReason == ReleaseReason::Expired);
+    // Rules that refuse before the timer is asked still never extend it; the
+    // next loop pass releases it.
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 5000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::LockControls), 5000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Adjust, 60000), 7000),
+           TimerCommandResult::ControlsLocked);
+    assert(overdueTimer.snapshot(7000).remainingMs == 0);
+    overdueTimer.tick(7000);
+    assert(overdueTimer.isOpen() &&
+           overdueTimer.snapshot(7000).lastReleaseReason == ReleaseReason::Expired);
+  }
+
   std::cout << "Timer command authority rule-order and ledger tests passed\n";
   return 0;
 }
