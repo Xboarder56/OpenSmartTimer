@@ -53,7 +53,9 @@ input, warm resets and power loss. Every change of the lock output is recorded
 with its time, and the tests assert on that record, not only on controller
 state.
 
-The scenarios follow the bench `physical_safety` walkthrough: expiry on time
+The scenarios are modelled on the output, timer and emergency items of the
+[post-install checks](../docs/INSTALLATION.md#post-install-checks), which
+qualification records report as `physical_safety`: expiry on time
 and staying released; emergency release while running, paused or with controls
 locked; start refused while the input is held and after a reset with it held;
 a reset mid-session booting released; duration limits; stale-boot, Bluetooth

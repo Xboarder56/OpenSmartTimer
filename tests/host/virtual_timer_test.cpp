@@ -1,8 +1,9 @@
 // Virtual timer: the real timer rules on a simulated board.
 //
-// Scenarios follow the bench physical_safety walkthrough, asserted on the
-// recorded lock-output levels (what the solenoid or magnet driver sees), not
-// only on controller state. A seeded soak then runs random commands,
+// Scenarios are modelled on the output, timer and emergency items of the
+// post-install checks in docs/INSTALLATION.md (recorded as physical_safety in
+// qualification records), asserted on the recorded lock-output levels (what
+// the solenoid or magnet driver sees), not only on controller state. A seeded soak then runs random commands,
 // emergency presses, loop stalls and resets over simulated weeks against an
 // independent model of when the lock may be engaged.
 //
