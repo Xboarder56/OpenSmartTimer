@@ -437,18 +437,93 @@ class CarryForwardTests(unittest.TestCase):
                 with self.subTest(file=name, check=check), self.assertRaisesRegex(ValueError, re.escape(name)):
                     self.validate(carried(LATER, EARLIER, [check], chips=('ESP32-C3',)))
 
-    def test_changing_the_impact_map_or_verifier_blocks_every_carry(self):
-        for name in ('scripts/release/qualification_impact.json', 'scripts/release/verify_qualification.py'):
-            with self.subTest(file=name):
-                path = self.repo / name
-                original = path.read_bytes()
-                path.write_bytes(original.replace(b'"web/*"', b'"web/never/*"') if name.endswith('.json') else original + b'\n')
-                self.commit(name)
-                with self.assertRaisesRegex(ValueError, re.escape(name)):
+    def map_text(self, change=None):
+        impact = json.loads((ROOT / qualification.IMPACT_MAP).read_text())
+        if change:
+            change(impact)
+        return json.dumps(impact, indent=2)
+
+    def tag_release(self, version, map_text):
+        """Tag `version` with a passed record and the given map (None: no map)."""
+        self.write(f'docs/qualification/{version}.json', json.dumps(versioned(version)))
+        path = self.repo / qualification.IMPACT_MAP
+        if map_text is None:
+            path.unlink()
+        else:
+            path.write_text(map_text)
+        self.commit(version)
+        self.git('tag', f'v{version}')
+        path.write_text(self.map_text())
+        self.commit('current map')
+
+    def test_verifier_and_map_changes_alone_do_not_block(self):
+        for name in qualification.VERIFIER_FILES:
+            path = self.repo / name
+            path.write_bytes(path.read_bytes() + b'\n')
+        self.commit('edit the verifier and its map')
+        self.assertEqual(self.validate(carried(LATER, EARLIER, self.CARRYABLE)), [])
+
+    def test_loosened_map_still_blocks_through_the_earlier_map(self):
+        def loosen(impact):
+            impact['checks']['rest_sse'] = ['nothing/*']
+            impact['global'] = []
+            impact['unmapped_firmware_is_global'] = []
+            impact['version_files'] += ['src/WebApi.cpp']
+        (self.repo / qualification.IMPACT_MAP).write_text(self.map_text(loosen))
+        self.write('src/WebApi.cpp', '// web change\n')
+        self.write('src/main.cpp', '// core change\n')
+        self.commit('loosen the map and change code')
+        # The earlier map's rest_sse paths, globals and normalization rules still apply.
+        with self.assertRaisesRegex(ValueError, r'rest_sse: cannot carry from 1\.0\.0-rc\.3; changed since v1\.0\.0-rc\.3: src/WebApi\.cpp, src/main\.cpp$'):
+            self.validate(carried(LATER, EARLIER, ['rest_sse']))
+
+    def test_check_required_in_either_map_is_required(self):
+        def stricter(impact):
+            impact['required_for_stable']['ESP8266'].append('network_recovery')
+        self.tag_release('1.0.0-rc.4', self.map_text(stricter))
+        value = carried(LATER, '1.0.0-rc.4', ['rest_sse'])
+        value['artifacts'][0]['checks']['network_recovery']['status'] = 'pending'
+        with self.assertRaisesRegex(ValueError, 'cannot claim'):
+            self.validate(value)
+        # Without that carry only the current map applies and the check is optional.
+        value = versioned(LATER)
+        value['artifacts'][0]['checks']['network_recovery']['status'] = 'pending'
+        optional = []
+        self.assertEqual(self.validate(value, optional=optional), [])
+        self.assertEqual(optional, ['ESP8266/network_recovery'])
+
+    def test_earlier_tag_without_a_map_uses_the_current_map(self):
+        self.tag_release('1.0.0-rc.4', None)
+        self.assertEqual(self.validate(carried(LATER, '1.0.0-rc.4', self.CARRYABLE)), [])
+        self.write('src/WebApi.cpp', '// web change\n')
+        self.commit('web')
+        with self.assertRaisesRegex(ValueError, r'rest_sse: cannot carry from 1\.0\.0-rc\.4.*src/WebApi\.cpp'):
+            self.validate(carried(LATER, '1.0.0-rc.4', ['rest_sse']))
+
+    def test_malformed_map_at_either_revision_fails_closed(self):
+        for broken in ('{not json', json.dumps({'checks': {}})):
+            with self.subTest(map=broken):
+                if self.git('tag', '-l', 'v1.0.0-rc.4'):
+                    self.git('tag', '-d', 'v1.0.0-rc.4')
+                self.tag_release('1.0.0-rc.4', broken)
+                with self.assertRaisesRegex(ValueError, r'Invalid scripts/release/qualification_impact\.json at [0-9a-f]{40}'):
+                    self.validate(carried(LATER, '1.0.0-rc.4', ['rest_sse']))
+                # Broken at the source revision while the working tree is fine.
+                path = self.repo / qualification.IMPACT_MAP
+                path.write_text(broken)
+                self.commit('broken map at the source')
+                path.write_text(self.map_text())
+                with self.assertRaisesRegex(ValueError, r'Invalid scripts/release/qualification_impact\.json at [0-9a-f]{40}'):
                     self.validate(carried(LATER, EARLIER, ['rest_sse']))
-                path.write_bytes(original)
-                self.commit('restore')
-                self.assertEqual(self.validate(carried(LATER, EARLIER, ['rest_sse'])), [])
+                self.commit('fixed map')
+        (self.repo / qualification.IMPACT_MAP).write_text('{not json')
+        with self.assertRaisesRegex(ValueError, 'Invalid scripts/release/qualification_impact.json at the working tree'):
+            self.validate(versioned(LATER))
+        self.git('rm', '-q', '-f', qualification.IMPACT_MAP)
+        self.commit('no map at the source')
+        self.write(qualification.IMPACT_MAP, self.map_text())
+        with self.assertRaisesRegex(ValueError, 'missing at the source revision'):
+            self.validate(carried(LATER, EARLIER, ['rest_sse']))
 
     def test_added_deleted_and_unmapped_files_block(self):
         self.write('src/WebNew.cpp', '// added\n')

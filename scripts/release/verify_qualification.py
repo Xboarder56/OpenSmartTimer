@@ -45,20 +45,69 @@ def require(condition, message):
         raise ValueError(message)
 
 
+KNOWN_CHECKS = {'ESP8266': COMMON_CHECKS, 'ESP32-C3': COMMON_CHECKS | V2_CHECKS, 'release': RELEASE_CHECKS}
+# The verifier and its map decide carries but are not image inputs. Anyone able
+# to edit them could also drop any rule about them, so they block nothing.
+VERIFIER_FILES = {'scripts/release/verify_qualification.py', IMPACT_MAP}
+
+
+def parse_map(data, where, complete=True):
+    """Validate an impact map; `complete` requires an entry for every known check."""
+    def fail(what):
+        return f'Invalid {IMPACT_MAP} at {where}: {what}'
+
+    try:
+        impact = json.loads(data)
+    except ValueError as error:
+        raise ValueError(fail(error)) from error
+    require(isinstance(impact, dict), fail('not an object'))
+
+    def strings(value):
+        return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+
+    for key in ('global', 'unmapped_firmware_is_global', 'action_pins', 'version_files'):
+        require(strings(impact.get(key)), fail(key))
+    every = set().union(*KNOWN_CHECKS.values())
+    checks = impact.get('checks')
+    require(isinstance(checks, dict) and set(checks) <= every and (not complete or set(checks) == every)
+            and all(value is None or strings(value) for value in checks.values()), fail('checks'))
+    split = impact.get('required_for_stable')
+    require(isinstance(split, dict) and split.keys() == KNOWN_CHECKS.keys(), fail('required_for_stable must name both models and release'))
+    for label, names in split.items():
+        require(strings(names) and set(names) <= KNOWN_CHECKS[label], fail(f'required_for_stable/{label}'))
+    for chip in TARGETS:
+        # The emergency release is never optional.
+        require('physical_safety' in split[chip], fail(f'required_for_stable/{chip}: physical_safety must be required'))
+    impact['required_for_stable'] = {label: set(names) for label, names in split.items()}
+    return impact
+
+
+def merge_maps(maps):
+    """Strictest combination: blocking paths and required checks are united,
+    exemptions (version files, action pins) are kept only if every map has them."""
+    names = set().union(*(impact['checks'] for impact in maps))
+    checks = {}
+    for name in names:
+        entries = [impact['checks'][name] for impact in maps if name in impact['checks']]
+        checks[name] = None if any(entry is None for entry in entries) else sorted(set().union(*entries))
+    return {
+        'global': sorted(set().union(*(impact['global'] for impact in maps))),
+        'unmapped_firmware_is_global': sorted(set().union(*(impact['unmapped_firmware_is_global'] for impact in maps))),
+        'action_pins': sorted(set.intersection(*(set(impact['action_pins']) for impact in maps))),
+        'version_files': sorted(set.intersection(*(set(impact['version_files']) for impact in maps))),
+        'checks': checks,
+        'required_for_stable': {label: set().union(*(impact['required_for_stable'][label] for impact in maps))
+                                for label in KNOWN_CHECKS},
+    }
+
+
 def required_checks(repo_root):
     """The checks a stable release needs, by model or 'release'; the rest are optional."""
     try:
-        split = json.loads((Path(repo_root) / IMPACT_MAP).read_text()).get('required_for_stable')
-    except (OSError, ValueError, AttributeError) as error:
+        data = (Path(repo_root) / IMPACT_MAP).read_bytes()
+    except OSError as error:
         raise ValueError(f'Cannot read required checks from {IMPACT_MAP}: {error}') from error
-    known = {'ESP8266': COMMON_CHECKS, 'ESP32-C3': COMMON_CHECKS | V2_CHECKS, 'release': RELEASE_CHECKS}
-    require(isinstance(split, dict) and split.keys() == known.keys(), 'required_for_stable must name both models and release')
-    for label, names in split.items():
-        require(isinstance(names, list) and set(names) <= known[label], f'required_for_stable/{label}: unknown check')
-    for chip in TARGETS:
-        # The emergency release is never optional.
-        require('physical_safety' in split[chip], f'required_for_stable/{chip}: physical_safety must be required')
-    return {label: set(names) for label, names in split.items()}
+    return parse_map(data, 'the working tree')['required_for_stable']
 
 
 def git_runner(repo_root):
@@ -93,18 +142,22 @@ class CarryContext:
         # A recorded source revision is checked, and so is the checkout being
         # released, so nothing changed after the recorded revision goes unseen.
         revisions = [self.commit(name) for name in ([revision] if revision else []) + ['HEAD']]
-        self.rev = revisions[0]
         self.revisions = list(dict.fromkeys(revisions))
-        try:
-            impact = json.loads(self.git('show', f'{self.rev}:{IMPACT_MAP}'))
-        except ValueError as error:
-            raise ValueError(f'Cannot read {IMPACT_MAP} at the source revision: {error}') from error
-        require(isinstance(impact, dict) and isinstance(impact.get('checks'), dict), 'Invalid qualification impact map')
-        self.impact = impact
+        self.maps = []
+        for rev in self.revisions:
+            impact = self.map_at(rev)
+            require(impact is not None, f'{IMPACT_MAP} is missing at the source revision {rev}')
+            self.maps.append(impact)
+        self.required = merge_maps(self.maps)['required_for_stable']
         self.earlier = {}
 
     def commit(self, name):
         return self.git('rev-parse', '--verify', '--end-of-options', f'{name}^{{commit}}').decode().strip()
+
+    def map_at(self, rev, complete=True):
+        if not self.git('ls-tree', '--name-only', '-z', rev, '--', IMPACT_MAP):
+            return None
+        return parse_map(self.git('show', f'{rev}:{IMPACT_MAP}'), rev, complete)
 
     def changed(self, earlier):
         if earlier in self.earlier:
@@ -122,42 +175,45 @@ class CarryContext:
         require(isinstance(record, dict) and record.get('firmware_version') == earlier,
                 f'Qualification record at v{earlier} names a different version')
         validate(record, allow_pending=True, resolve_carries=False, repo_root=self.repo_root)
+        # The map at the earlier tag still counts, so loosening the map later
+        # can never shrink what blocks a carry. A tag without a map adds nothing.
+        earlier_map = self.map_at(tag, complete=False)
+        impact = merge_maps(self.maps + ([earlier_map] if earlier_map else []))
         changed = set()
         for revision in self.revisions:
             fields = self.git('diff', '--name-status', '-z', '--no-renames', tag, revision).split(b'\0')
             require(fields[-1] == b'' and len(fields) % 2 == 1, 'Unexpected git diff output')
             for status, raw in zip(fields[0:-1:2], fields[1:-1:2]):
                 path = raw.decode('utf-8', 'surrogateescape')
-                if status != b'M' or not self.same_content(tag, revision, path, earlier):
+                if status != b'M' or not self.same_content(impact, tag, revision, path, earlier):
                     changed.add(path)
-        self.earlier[earlier] = (record, changed)
-        return record, changed
+        self.earlier[earlier] = (record, changed, impact)
+        return self.earlier[earlier]
 
-    def same_content(self, tag, revision, path, earlier):
+    def same_content(self, impact, tag, revision, path, earlier):
         before = self.git('show', f'{tag}:{path}')
         after = self.git('show', f'{revision}:{path}')
-        if path in self.impact.get('action_pins', []):
+        if path in impact['action_pins']:
             # A pinned action's SHA may move; its name and every other line count.
             before, after = (ACTION_PIN.sub(rb'\1@<pinned>', data) for data in (before, after))
-        if path in self.impact.get('version_files', []):
+        if path in impact['version_files']:
             versions = sorted({earlier, self.version}, key=len, reverse=True)
             pattern = re.compile(b'|'.join(re.escape(v.encode()) for v in versions))
             before, after = pattern.sub(b'<version>', before), pattern.sub(b'<version>', after)
         return before == after
 
-    def blocking(self, name, changed):
-        require(name in self.impact['checks'], f'{name} has no entry in the qualification impact map')
-        patterns = self.impact['checks'][name]
-        require(isinstance(patterns, list), f'{name} can never be carried')
-        specific = [p for check, values in self.impact['checks'].items()
+    @staticmethod
+    def blocking(impact, name, changed):
+        require(name in impact['checks'], f'{name} has no entry in the qualification impact map')
+        patterns = impact['checks'][name]
+        require(patterns is not None, f'{name} can never be carried')
+        specific = [p for check, values in impact['checks'].items()
                     if check != 'mixed_transport_soak' for p in (values or [])]
-        global_patterns = self.impact.get('global', [])
-        roots = self.impact.get('unmapped_firmware_is_global', [])
         hits = []
-        for path in sorted(changed):
-            if matches(path, global_patterns) or matches(path, patterns):
+        for path in sorted(changed - VERIFIER_FILES):
+            if matches(path, impact['global']) or matches(path, patterns):
                 hits.append(path)
-            elif matches(path, roots) and not matches(path, specific):
+            elif matches(path, impact['unmapped_firmware_is_global']) and not matches(path, specific):
                 hits.append(path)  # Firmware the map does not yet describe.
         return hits
 
@@ -167,7 +223,9 @@ class CarryContext:
                 f'{label}/{name}: carried check needs carried_from naming an earlier version')
         require(earlier != self.version and version_key(earlier) < version_key(self.version),
                 f'{label}/{name}: carried_from must be an older version')
-        record, changed = self.changed(earlier)
+        record, changed, impact = self.changed(earlier)
+        for group, names in impact['required_for_stable'].items():
+            self.required[group] |= names  # Required in any map means required.
         if chip is None:
             original = record.get('checks', {}).get(name)
         else:
@@ -175,7 +233,7 @@ class CarryContext:
             original = images[0]['checks'].get(name) if len(images) == 1 else None
         require(isinstance(original, dict) and original.get('status') == 'passed',
                 f'{label}/{name}: {earlier} has no passed result for this check to carry')
-        hits = self.blocking(name, changed)
+        hits = self.blocking(impact, name, changed)
         require(not hits, f'{label}/{name}: cannot carry from {earlier}; changed since v{earlier}: ' + ', '.join(hits))
 
 
@@ -196,10 +254,8 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
     artifacts = record.get('artifacts')
     require(isinstance(artifacts, list) and len(artifacts) == 2, 'Exactly one V1 and one V2 record required')
     seen = set()
-    pending = []
-    not_checked = []
+    unsatisfied = []
     carries = []
-    stable = required_checks(repo_root)
 
     def checks(values, required, label, chip=None):
         require(isinstance(values, dict) and required <= values.keys(), f'{label}: required checks missing')
@@ -211,10 +267,8 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
             if check['status'] == 'carried':
                 require(name not in NEVER_CARRIED, f'{label}/{name}: {name} must pass on the exact images of every release')
                 carries.append((label, chip, name, check))
-            elif check['status'] == 'pending' and name not in stable[label]:
-                not_checked.append(f'{label}/{name}')
             elif check['status'] != 'passed':
-                pending.append(f'{label}/{name}: {check["status"]}')
+                unsatisfied.append((label, name, check['status']))
             elif name == 'mixed_transport_soak':
                 duration = check.get('duration_seconds')
                 require(isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration >= 7200,
@@ -241,8 +295,19 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
             context.resolve(label, chip, name, check)
             if carried is not None:
                 carried.append(f'{label}/{name} from {check["carried_from"]}')
-    if optional is not None:
-        optional.extend(not_checked)
+    # Required checks come from the working tree's map and, for a record with
+    # carries, from the maps at the source and every earlier tag it names.
+    stable = required_checks(repo_root)
+    if carries and resolve_carries:
+        for group, names in context.required.items():
+            stable[group] |= names
+    pending = []
+    for label, name, status in unsatisfied:
+        if status == 'pending' and name not in stable[label]:
+            if optional is not None:
+                optional.append(f'{label}/{name}')
+        else:
+            pending.append(f'{label}/{name}: {status}')
     require(record['qualification'] != 'hardware-qualified' or not pending, 'A partial/failed record cannot claim hardware qualification')
     if release_candidate:
         # A prerelease reaches every timer: other checks may be pending, but the

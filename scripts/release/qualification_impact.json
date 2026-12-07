@@ -1,5 +1,5 @@
 {
-  "comment": "Which repository paths can change the outcome of each bench check. A check may carry forward from an earlier version only if no file matching its patterns or the global patterns changed since that version's tag. Patterns are fnmatch globs on the full repository path ('*' also matches '/'). When unsure, include the path. This file and verify_qualification.py are global, so editing them invalidates every carry. action_pins: in these files only the commit SHA (and its comment) of a pinned 'uses:' action may change; the action name and every other line still count. version_files: a difference made only of the two version strings is not a change. required_for_stable: the checks a stable release and a hardware-qualified record need passed or carried; every other check is optional and may stay pending, but must still be recorded and may never be failed.",
+  "comment": "Which repository paths can change the outcome of each bench check. A check may carry forward from an earlier version only if no file matching its patterns or the global patterns changed since that version's tag. Patterns are fnmatch globs on the full repository path ('*' also matches '/'). When unsure, include the path. A carry is judged against the union of this map at the source and at the earlier tag, so removing a path or a required check here never loosens an earlier release's carries. required_for_stable: the checks a stable release and a hardware-qualified record need passed or carried; every other check is optional and may stay pending, but must still be recorded and may never be failed. action_pins: in these files only the commit SHA (and its comment) of a pinned 'uses:' action may change. version_files: a difference made only of the two version strings is not a change.",
   "required_for_stable": {
     "ESP8266": [
       "rest_sse",
@@ -45,9 +45,7 @@
     "scripts/build/*",
     "scripts/build_firmware.sh",
     "scripts/build_framework_esp32c3.sh",
-    "scripts/framework/*",
-    "scripts/release/verify_qualification.py",
-    "scripts/release/qualification_impact.json"
+    "scripts/framework/*"
   ],
   "unmapped_firmware_is_global": [
     "src/*",
