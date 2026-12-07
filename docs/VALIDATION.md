@@ -42,7 +42,7 @@ Optional transport checks are documented alongside their tools: [relay hardware 
 
 ## Evidence and limits
 
-[Qualification records](qualification/README.md) bind reported checks to a source identity and exact image size, CRC32, SHA-256 and build ID. A different binary or physical unit requires its own verification; a version string or build ID alone cannot establish byte identity.
+[Qualification records](qualification/README.md) bind reported checks to a source identity and exact image size, CRC32, SHA-256 and build ID. A different binary or physical unit requires its own verification; a version string or build ID alone cannot establish byte identity. A check whose inputs did not change may be [carried forward](qualification/README.md#carrying-a-check-forward) from an earlier tagged release; the physical emergency check never is.
 
 The full `./scripts/check_release.sh` gate also checks these records against staged artifacts and reports incomplete qualification as a failure. Automated checks cannot observe the physical bench. Keep generated reports and credential-bearing captures outside source control.
 

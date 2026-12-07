@@ -24,6 +24,29 @@ python3 scripts/release/verify_qualification.py \
   --bundle /path/to/firmware-bundle
 ```
 
-Strict validation rejects pending/failed checks, insufficient soak duration and mismatched source or artifact metadata. `scripts/check_release.sh` applies it to stable versions; a prerelease (a version with a `-` part, such as `1.0.0-rc.2`) may be published with pending checks, but its record must still name the exact images, its physical emergency check (`physical_safety`) must have passed on both models, no check may be marked failed, and its changelog must say the checks are partial. The release workflow enforces this when the tag is pushed, and its draft job refuses CI images that differ in any byte from the recorded ones (`--images`). An earlier passed record cannot qualify a changed image. Bundles with `source: null` do not establish release source provenance.
+Strict validation rejects pending/failed checks, insufficient soak duration and mismatched source or artifact metadata. `scripts/check_release.sh` applies it to stable versions; a prerelease (a version with a `-` part, such as `1.0.0-rc.2`) may be published with pending checks, but its record must still name the exact images, its physical emergency check (`physical_safety`) must have passed on both models, no check may be marked failed, and its changelog must say the checks are partial. The release workflow enforces this when the tag is pushed, and its draft job refuses CI images that differ in any byte from the recorded ones (`--images`). An earlier passed record cannot qualify a changed image, except for individual checks carried forward as described below. Bundles with `source: null` do not establish release source provenance.
+
+## Carrying a check forward
+
+A new version's record names its own images, but a check whose inputs did not change since an earlier release may point at that release's result instead of being repeated on the bench:
+
+```json
+"rest_sse": {
+  "status": "carried",
+  "carried_from": "1.0.0-rc.3",
+  "summary": "Carried from 1.0.0-rc.3; nothing that affects it changed."
+}
+```
+
+The verifier accepts a carried check only if all of these hold, and rejects it otherwise:
+
+- `physical_safety` is never carried. The emergency release is checked on the exact images of every release, on both models.
+- `carried_from` is an older version, its tag `v<version>` exists and is an ancestor of the source being verified (`source.revision`, or `HEAD`), and the record committed at that tag has the same check for the same model with status `passed`. Pointing at a check that was itself carried is refused; name the version where it actually ran.
+- No file that can affect the check changed between that tag and the source. [`scripts/release/qualification_impact.json`](../../scripts/release/qualification_impact.json) lists, per check, the paths that can; a change to a path under `global` blocks every carry. A changed firmware file under `src/`, `include/`, `web/` or `bluetooth-app/` that no specific check names is treated as global, so a new file blocks carries until the map describes it. The map and the verifier are global themselves: loosening either cannot make an earlier release's results carry.
+- Added, deleted and renamed files count as changed, and so does any other difference, with two exceptions: in the version files listed in the map (such as `platformio.ini`) a difference consisting only of the two version strings is ignored, and in `.github/workflows/ci.yml`, which builds the images, a pinned action may move to a new commit SHA. `framework/esp32c3/lock.json` stands for the whole V2 framework, because CI refuses a framework archive that differs from its locked hash.
+- The changes are taken up to the recorded `source.revision` and up to the checkout being released, so nothing changed after the recorded revision goes unseen.
+- Any git error, missing tag or unreadable record rejects the carry. The release workflow fetches full history for this; a local check needs the release tags fetched.
+
+A carried check counts as satisfied for a `hardware-qualified` record; a carried soak keeps the duration recorded at its origin. The verifier prints each one (`CARRIED: ESP8266/rest_sse from 1.0.0-rc.3`) so the reviewer of the draft sees which results were not repeated. When unsure whether a path can affect a check, add it to the map.
 
 See [Testing and verification](../VALIDATION.md) for the distinction between source checks, image validation and physical-device checks, and [Building](../BUILDING.md#release-artifacts) for distributed artifact formats.

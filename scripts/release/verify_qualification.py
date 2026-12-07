@@ -2,17 +2,24 @@
 """Validate public qualification records and optionally the exact local bundle.
 
 Records may describe a partial candidate. Drafting accepts honest pending checks;
-publication verification requires all checks passed and exact artifact hashes.
-This validates recorded evidence, not the truth of a human hardware attestation.
+publication verification requires all checks passed (or carried) and exact
+artifact hashes. This validates recorded evidence, not the truth of a human
+hardware attestation.
+
+A check may be "carried" from an earlier tagged version when no file that can
+affect it changed since that tag (scripts/release/qualification_impact.json).
+Any doubt (missing tag, git error, unknown check, changed file) rejects it.
 """
 from __future__ import annotations
 
 import argparse
 import configparser
+import fnmatch
 import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import zlib
 
@@ -24,6 +31,12 @@ TARGETS = {
 COMMON_CHECKS = {'rest_sse', 'signed_http_ota', 'mixed_transport_soak',
                  'physical_safety', 'network_recovery', 'ota_recovery_vendor_rollback'}
 V2_CHECKS = {'bluetooth_approval_recovery', 'signed_bluetooth_ota', 'relay_qualification'}
+RELEASE_CHECKS = {'companion_phone_pwa'}
+# The emergency release must be shown on the exact bytes of every release.
+NEVER_CARRIED = {'physical_safety'}
+IMPACT_MAP = 'scripts/release/qualification_impact.json'
+ACTION_PIN = re.compile(rb'(?m)^(\s*(?:-\s+)?uses:\s+[\w.-]+/[\w./-]+)@[0-9a-f]{40}(?:[ \t]+#[^\n]*)?$')
+VERSION_PATTERN = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?'
 
 
 def require(condition, message):
@@ -31,10 +44,128 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def validate(record, *, allow_pending=False, bundle=None, release_candidate=False, compare_source=True):
+def git_runner(repo_root):
+    def run(*args):
+        try:
+            return subprocess.run(['git', '-C', str(repo_root), *args], check=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise ValueError(f'git {" ".join(args)} failed; cannot verify carried checks') from error
+    return run
+
+
+def version_key(version):
+    # Semantic-version precedence: a release sorts after its prereleases and
+    # numeric prerelease parts compare as numbers (rc.10 after rc.9).
+    core, _, pre = version.partition('-')
+    parts = [(0, int(p), '') if p.isdigit() else (1, 0, p) for p in pre.split('.')] if pre else []
+    return tuple(int(p) for p in core.split('.')), (0 if pre else 1), parts
+
+
+def matches(path, patterns):
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
+
+
+class CarryContext:
+    """Resolves carried checks against git history, failing closed."""
+
+    def __init__(self, version, repo_root, git, revision):
+        self.version = version
+        self.git = git or git_runner(repo_root)
+        # A recorded source revision is checked, and so is the checkout being
+        # released, so nothing changed after the recorded revision goes unseen.
+        revisions = [self.commit(name) for name in ([revision] if revision else []) + ['HEAD']]
+        self.rev = revisions[0]
+        self.revisions = list(dict.fromkeys(revisions))
+        try:
+            impact = json.loads(self.git('show', f'{self.rev}:{IMPACT_MAP}'))
+        except ValueError as error:
+            raise ValueError(f'Cannot read {IMPACT_MAP} at the source revision: {error}') from error
+        require(isinstance(impact, dict) and isinstance(impact.get('checks'), dict), 'Invalid qualification impact map')
+        self.impact = impact
+        self.earlier = {}
+
+    def commit(self, name):
+        return self.git('rev-parse', '--verify', '--end-of-options', f'{name}^{{commit}}').decode().strip()
+
+    def changed(self, earlier):
+        if earlier in self.earlier:
+            return self.earlier[earlier]
+        tag = self.commit(f'refs/tags/v{earlier}')
+        for revision in self.revisions:
+            try:
+                self.git('merge-base', '--is-ancestor', tag, revision)
+            except ValueError as error:
+                raise ValueError(f'v{earlier} is not an ancestor of the source revision') from error
+        try:
+            record = json.loads(self.git('show', f'{tag}:docs/qualification/{earlier}.json'))
+        except ValueError as error:
+            raise ValueError(f'No valid qualification record for {earlier} at tag v{earlier}: {error}') from error
+        require(isinstance(record, dict) and record.get('firmware_version') == earlier,
+                f'Qualification record at v{earlier} names a different version')
+        validate(record, allow_pending=True, resolve_carries=False)
+        changed = set()
+        for revision in self.revisions:
+            fields = self.git('diff', '--name-status', '-z', '--no-renames', tag, revision).split(b'\0')
+            require(fields[-1] == b'' and len(fields) % 2 == 1, 'Unexpected git diff output')
+            for status, raw in zip(fields[0:-1:2], fields[1:-1:2]):
+                path = raw.decode('utf-8', 'surrogateescape')
+                if status != b'M' or not self.same_content(tag, revision, path, earlier):
+                    changed.add(path)
+        self.earlier[earlier] = (record, changed)
+        return record, changed
+
+    def same_content(self, tag, revision, path, earlier):
+        before = self.git('show', f'{tag}:{path}')
+        after = self.git('show', f'{revision}:{path}')
+        if path in self.impact.get('action_pins', []):
+            # A pinned action's SHA may move; its name and every other line count.
+            before, after = (ACTION_PIN.sub(rb'\1@<pinned>', data) for data in (before, after))
+        if path in self.impact.get('version_files', []):
+            versions = sorted({earlier, self.version}, key=len, reverse=True)
+            pattern = re.compile(b'|'.join(re.escape(v.encode()) for v in versions))
+            before, after = pattern.sub(b'<version>', before), pattern.sub(b'<version>', after)
+        return before == after
+
+    def blocking(self, name, changed):
+        require(name in self.impact['checks'], f'{name} has no entry in the qualification impact map')
+        patterns = self.impact['checks'][name]
+        require(isinstance(patterns, list), f'{name} can never be carried')
+        specific = [p for check, values in self.impact['checks'].items()
+                    if check != 'mixed_transport_soak' for p in (values or [])]
+        global_patterns = self.impact.get('global', [])
+        roots = self.impact.get('unmapped_firmware_is_global', [])
+        hits = []
+        for path in sorted(changed):
+            if matches(path, global_patterns) or matches(path, patterns):
+                hits.append(path)
+            elif matches(path, roots) and not matches(path, specific):
+                hits.append(path)  # Firmware the map does not yet describe.
+        return hits
+
+    def resolve(self, label, chip, name, check):
+        earlier = check.get('carried_from')
+        require(isinstance(earlier, str) and re.fullmatch(VERSION_PATTERN, earlier),
+                f'{label}/{name}: carried check needs carried_from naming an earlier version')
+        require(earlier != self.version and version_key(earlier) < version_key(self.version),
+                f'{label}/{name}: carried_from must be an older version')
+        record, changed = self.changed(earlier)
+        if chip is None:
+            original = record.get('checks', {}).get(name)
+        else:
+            images = [image for image in record['artifacts'] if image.get('chip_family') == chip]
+            original = images[0]['checks'].get(name) if len(images) == 1 else None
+        require(isinstance(original, dict) and original.get('status') == 'passed',
+                f'{label}/{name}: {earlier} has no passed result for this check to carry')
+        hits = self.blocking(name, changed)
+        require(not hits, f'{label}/{name}: cannot carry from {earlier}; changed since v{earlier}: ' + ', '.join(hits))
+
+
+def validate(record, *, allow_pending=False, bundle=None, release_candidate=False, compare_source=True,
+             resolve_carries=True, repo_root=ROOT, git=None, carried=None):
     require(isinstance(record, dict) and record.get('schema') == 1, 'Unsupported qualification schema')
     version = record.get('firmware_version', '')
-    require(isinstance(version, str) and re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', version), 'Invalid firmware version')
+    require(isinstance(version, str) and re.fullmatch(VERSION_PATTERN, version), 'Invalid firmware version')
     require(record.get('qualification') in {'partial', 'hardware-qualified'}, 'Invalid qualification label')
     require(isinstance(record.get('recorded_utc'), str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', record['recorded_utc']), 'Missing recorded UTC timestamp')
     source = record.get('source')
@@ -44,15 +175,19 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
     require(isinstance(artifacts, list) and len(artifacts) == 2, 'Exactly one V1 and one V2 record required')
     seen = set()
     pending = []
+    carries = []
 
-    def checks(values, required, label):
+    def checks(values, required, label, chip=None):
         require(isinstance(values, dict) and required <= values.keys(), f'{label}: required checks missing')
         for name, check in values.items():
-            require(isinstance(check, dict) and check.get('status') in {'passed', 'pending', 'failed'}, f'{label}/{name}: invalid status')
+            require(isinstance(check, dict) and check.get('status') in {'passed', 'pending', 'failed', 'carried'}, f'{label}/{name}: invalid status')
             require(isinstance(check.get('summary'), str) and check['summary'].strip(), f'{label}/{name}: missing summary')
             for digest in check.get('evidence_sha256', []):
                 require(isinstance(digest, str) and re.fullmatch(r'[0-9a-f]{64}', digest), f'{label}/{name}: invalid evidence digest')
-            if check['status'] != 'passed':
+            if check['status'] == 'carried':
+                require(name not in NEVER_CARRIED, f'{label}/{name}: {name} must pass on the exact images of every release')
+                carries.append((label, chip, name, check))
+            elif check['status'] != 'passed':
                 pending.append(f'{label}/{name}: {check["status"]}')
             elif name == 'mixed_transport_soak':
                 duration = check.get('duration_seconds')
@@ -71,8 +206,15 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
         require(isinstance(image.get('sha256'), str) and re.fullmatch(r'[0-9a-f]{64}', image['sha256']), 'Invalid SHA-256')
         require(isinstance(image.get('crc32'), str) and re.fullmatch(r'[0-9a-f]{8}', image['crc32']), 'Invalid CRC32')
         require(type(image.get('size_bytes')) is int and image['size_bytes'] > 0, 'Invalid image size')
-        checks(image.get('checks'), COMMON_CHECKS | (V2_CHECKS if chip == 'ESP32-C3' else set()), chip)
-    checks(record.get('checks'), {'companion_phone_pwa'}, 'release')
+        checks(image.get('checks'), COMMON_CHECKS | (V2_CHECKS if chip == 'ESP32-C3' else set()), chip, chip)
+    checks(record.get('checks'), RELEASE_CHECKS, 'release')
+    if carries and resolve_carries:
+        source_revision = source['revision'] if source else None
+        context = CarryContext(version, repo_root, git, source_revision)
+        for label, chip, name, check in carries:
+            context.resolve(label, chip, name, check)
+            if carried is not None:
+                carried.append(f'{label}/{name} from {check["carried_from"]}')
     require(record['qualification'] != 'hardware-qualified' or not pending, 'A partial/failed record cannot claim hardware qualification')
     if release_candidate:
         # A prerelease reaches every timer: other checks may be pending, but the
@@ -119,8 +261,12 @@ def main():
     path = args.record or ROOT / 'docs/qualification' / f'{version}.json'
     record = json.loads(path.read_text())
     require(record.get('firmware_version') == version, 'Record does not match configured firmware version')
+    carried = []
     pending = validate(record, allow_pending=args.allow_pending, bundle=args.bundle or args.images,
-                       release_candidate=args.release_candidate, compare_source=args.images is None)
+                       release_candidate=args.release_candidate, compare_source=args.images is None,
+                       carried=carried)
+    for item in carried:
+        print('CARRIED:', item)
     if pending:
         print('Valid partial qualification record; NOT ready for publication.')
         for item in pending:

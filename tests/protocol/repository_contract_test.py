@@ -55,6 +55,11 @@ class RepositoryContract(unittest.TestCase):
         self.assertEqual(release['verified-build']['needs'], 'release-source')
         self.assertEqual(release['draft']['needs'], 'verified-build')
         self.assertIn('--draft', str(release['draft']['steps']))
+        # Carried checks are verified against earlier tags, which needs full history.
+        for job in ('release-source', 'draft'):
+            checkout = release[job]['steps'][0]
+            self.assertTrue(checkout['uses'].startswith('actions/checkout@'), job)
+            self.assertEqual(checkout.get('with', {}).get('fetch-depth'), '0', job)
 
     def test_relay_and_firmware_share_first_public_version(self):
         ini = configparser.ConfigParser(interpolation=None)
