@@ -12,6 +12,8 @@ Install the locked dependencies described in [test setup](../tests/README.md), t
 
 The runner covers the shared controller on both hardware profiles, command authority, local API schemas, Bluetooth protocol, browser behavior and loopback preview integration. Use `host`, `web` or `integration` for individual groups. These tests do not flash hardware.
 
+The host group includes a virtual timer: the real timer controller and command paths running on a simulated board, for both models. It checks the recorded lock-output levels through expiry, emergency presses, resets, power loss, duration limits, loop stalls and the 32-bit clock wrap. A seeded soak covers thousands of simulated days. It shows that the timer rules release the output when they should. It does not test the shipped image, the SDK, Wi-Fi or Bluetooth radios, interrupt timing, or the electrical and mechanical release, and it does not replace the physical emergency check. [Test setup](../tests/README.md#virtual-timer) lists what it models.
+
 Relay checks have separate locked dependencies and include Python, Node and C++ interoperability tests, authenticated-channel rejection cases and browser checks. Follow [relay test setup](../relay/tests/README.md). The disposable HTTPS stack exercises the relay, mock timers and control page; it does not verify physical timer behavior or production hosting isolation.
 
 ## Firmware image checks

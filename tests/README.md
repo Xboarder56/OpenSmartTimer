@@ -7,6 +7,7 @@ connects to a physical timer.
 | Folder | What it exercises | Group |
 | --- | --- | --- |
 | `host/` | Actual C++ controller, GPIO assertions, HTTP parser, BLE protocol/pairing policy, bounded SSE writes | `host` |
+| `host/virtual_timer/` | Virtual timer: the real controller and command paths on a simulated board, with a seeded soak | `host` |
 | `protocol/` | BLE vectors, board/transport guardrails, Pages packaging and release-metadata rejection tests | `host` |
 | `vectors/` | Checked-in BLE protocol fixtures, not live keys | Fixture data |
 | `web/` | Shared BLE transport plus real app functions with injected failures | `web` |
@@ -40,6 +41,44 @@ Physical-device verification remains separate; see
 [Testing and verification](../docs/VALIDATION.md) and the
 [hardware utilities](../tools/README.md). Relay tests are documented
 [separately](../relay/tests/README.md); server tests do not prove hardware behavior.
+
+## Virtual timer
+
+`host/virtual_timer_test.cpp` runs the real `TimerController` and
+`TimerCommandAuthority`, plus on V2 the real `BleControlProtocol` and relay
+`TimerAuthorityControl`, on a simulated board (`host/virtual_timer/`). It is
+built for V1 and V2 by `./scripts/check.sh host`. The board has a clock that
+can cross the 32-bit `millis()` wrap, GPIO latches and pin modes, an emergency
+input, warm resets and power loss. Every change of the lock output is recorded
+with its time, and the tests assert on that record, not only on controller
+state.
+
+The scenarios follow the bench `physical_safety` walkthrough: expiry on time
+and staying released; emergency release while running, paused or with controls
+locked; start refused while the input is held and after a reset with it held;
+a reset mid-session booting released; duration limits; stale-boot, Bluetooth
+and relay rejections; the wrap; loop stalls (V2 deadline backstop and
+watchdog); and share-link hold limits. A seeded soak then runs random commands,
+emergency presses, stalls and resets over thousands of simulated days. It
+checks every loop pass, interrupt, backstop firing, command and boot against a
+separate model of when the lock may be engaged. On failure it prints the seed.
+Replay one seed with `OST_SIM_SEED=<seed>`, and add `OST_SIM_SOAK_ONLY=1` to
+skip the scenarios.
+
+`src/main.cpp` cannot be built on the host. The harness therefore copies its
+emergency interrupt, input debounce, setup order, loop order and the V2 loop
+watchdog. `protocol/virtual_timer_mirror_test.py` fails when those lines
+change. The V2 deadline backstop's esp_timer is modelled on the host
+`DeadlineBackstop` fake.
+
+What it proves: the shared timer rules release the lock output when they
+should, under simulated time, inputs and resets. What it does not prove: the
+shipped image bytes, the Arduino/ESP-IDF SDK, Wi-Fi, the Bluetooth stack, the
+REST handlers (they call the same authority), interrupt latency, or a deferred
+V2 interrupt during flash writes. It also does not model real GPIO reset
+states, solenoid or power behaviour. An undriven lock pin is assumed to be
+released. It does not replace the physical checks in
+[Testing and verification](../docs/VALIDATION.md).
 
 ## API contract checks
 

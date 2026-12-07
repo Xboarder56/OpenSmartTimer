@@ -46,6 +46,22 @@ host_checks() {
           "$host_build/${test_name}_$variant"
         done
         continue ;;
+      virtual_timer_test)
+        # The real controller, authority and (V2) Bluetooth and relay command
+        # paths on a simulated board; see tests/README.md.
+        for variant in v1 v2; do
+          flags=(-Wall -Wextra -Werror -I"$repo_root/tests/host/virtual_timer")
+          sources=("$test_source" "$repo_root/src/TimerController.cpp" "$repo_root/src/TimerCommandAuthority.cpp"
+                   "$repo_root/tests/host/virtual_timer/VirtualBoard.cpp" "$repo_root/tests/host/virtual_timer/VirtualTimer.cpp")
+          if [[ "$variant" == v2 ]]; then
+            flags+=(-DSMART_TIMER_HARDWARE_V2=1 -I"$repo_root/include/relay")
+            sources+=("$repo_root/src/BleControlProtocol.cpp" "$repo_root/src/relay/TimerAuthorityControl.cpp")
+          fi
+          "${CXX:-c++}" -std=c++17 "${flags[@]}" -I"$repo_root/tests/host" -I"$repo_root/include" \
+            "${sources[@]}" -o "$host_build/${test_name}_$variant"
+          "$host_build/${test_name}_$variant"
+        done
+        continue ;;
       ble_control_protocol_test)
         sources+=("$repo_root/src/TimerController.cpp" "$repo_root/src/TimerCommandAuthority.cpp" "$repo_root/src/BleControlProtocol.cpp")
         flags+=(-DSMART_TIMER_HARDWARE_V2=1) ;;
