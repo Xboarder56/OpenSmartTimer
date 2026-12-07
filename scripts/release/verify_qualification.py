@@ -2,8 +2,9 @@
 """Validate public qualification records and optionally the exact local bundle.
 
 Records may describe a partial candidate. Drafting accepts honest pending checks;
-publication verification requires all checks passed (or carried) and exact
-artifact hashes. This validates recorded evidence, not the truth of a human
+publication verification requires every required check passed (or carried), no
+failed check, and exact artifact hashes. Optional checks may stay pending and
+are listed as not checked. This validates recorded evidence, not the truth of a human
 hardware attestation.
 
 A check may be "carried" from an earlier tagged version when no file that can
@@ -44,6 +45,22 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def required_checks(repo_root):
+    """The checks a stable release needs, by model or 'release'; the rest are optional."""
+    try:
+        split = json.loads((Path(repo_root) / IMPACT_MAP).read_text()).get('required_for_stable')
+    except (OSError, ValueError, AttributeError) as error:
+        raise ValueError(f'Cannot read required checks from {IMPACT_MAP}: {error}') from error
+    known = {'ESP8266': COMMON_CHECKS, 'ESP32-C3': COMMON_CHECKS | V2_CHECKS, 'release': RELEASE_CHECKS}
+    require(isinstance(split, dict) and split.keys() == known.keys(), 'required_for_stable must name both models and release')
+    for label, names in split.items():
+        require(isinstance(names, list) and set(names) <= known[label], f'required_for_stable/{label}: unknown check')
+    for chip in TARGETS:
+        # The emergency release is never optional.
+        require('physical_safety' in split[chip], f'required_for_stable/{chip}: physical_safety must be required')
+    return {label: set(names) for label, names in split.items()}
+
+
 def git_runner(repo_root):
     def run(*args):
         try:
@@ -71,6 +88,7 @@ class CarryContext:
 
     def __init__(self, version, repo_root, git, revision):
         self.version = version
+        self.repo_root = repo_root
         self.git = git or git_runner(repo_root)
         # A recorded source revision is checked, and so is the checkout being
         # released, so nothing changed after the recorded revision goes unseen.
@@ -103,7 +121,7 @@ class CarryContext:
             raise ValueError(f'No valid qualification record for {earlier} at tag v{earlier}: {error}') from error
         require(isinstance(record, dict) and record.get('firmware_version') == earlier,
                 f'Qualification record at v{earlier} names a different version')
-        validate(record, allow_pending=True, resolve_carries=False)
+        validate(record, allow_pending=True, resolve_carries=False, repo_root=self.repo_root)
         changed = set()
         for revision in self.revisions:
             fields = self.git('diff', '--name-status', '-z', '--no-renames', tag, revision).split(b'\0')
@@ -162,7 +180,11 @@ class CarryContext:
 
 
 def validate(record, *, allow_pending=False, bundle=None, release_candidate=False, compare_source=True,
-             resolve_carries=True, repo_root=ROOT, git=None, carried=None):
+             resolve_carries=True, repo_root=ROOT, git=None, carried=None, optional=None):
+    """Return required checks not yet satisfied (and any failed check).
+
+    Optional checks that are still pending go to `optional`, never silently away.
+    """
     require(isinstance(record, dict) and record.get('schema') == 1, 'Unsupported qualification schema')
     version = record.get('firmware_version', '')
     require(isinstance(version, str) and re.fullmatch(VERSION_PATTERN, version), 'Invalid firmware version')
@@ -175,7 +197,9 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
     require(isinstance(artifacts, list) and len(artifacts) == 2, 'Exactly one V1 and one V2 record required')
     seen = set()
     pending = []
+    not_checked = []
     carries = []
+    stable = required_checks(repo_root)
 
     def checks(values, required, label, chip=None):
         require(isinstance(values, dict) and required <= values.keys(), f'{label}: required checks missing')
@@ -187,6 +211,8 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
             if check['status'] == 'carried':
                 require(name not in NEVER_CARRIED, f'{label}/{name}: {name} must pass on the exact images of every release')
                 carries.append((label, chip, name, check))
+            elif check['status'] == 'pending' and name not in stable[label]:
+                not_checked.append(f'{label}/{name}')
             elif check['status'] != 'passed':
                 pending.append(f'{label}/{name}: {check["status"]}')
             elif name == 'mixed_transport_soak':
@@ -215,6 +241,8 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
             context.resolve(label, chip, name, check)
             if carried is not None:
                 carried.append(f'{label}/{name} from {check["carried_from"]}')
+    if optional is not None:
+        optional.extend(not_checked)
     require(record['qualification'] != 'hardware-qualified' or not pending, 'A partial/failed record cannot claim hardware qualification')
     if release_candidate:
         # A prerelease reaches every timer: other checks may be pending, but the
@@ -225,7 +253,9 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
             require(image['checks']['physical_safety']['status'] == 'passed',
                     f"{image['chip_family']}: physical_safety must pass before a release candidate")
     elif not allow_pending:
-        require(not pending and record['qualification'] == 'hardware-qualified', 'Qualification incomplete: ' + '; '.join(pending))
+        # Optional checks may stay pending; required ones and any failure may not.
+        require(not pending, 'Qualification incomplete: ' + '; '.join(pending))
+        require(record['qualification'] == 'hardware-qualified', 'Qualification incomplete: record is labelled partial')
     if bundle is not None:
         build = json.loads((bundle / 'BUILD.json').read_text())
         require(build.get('firmware_version') == version, 'Bundle version does not match qualification')
@@ -261,19 +291,23 @@ def main():
     path = args.record or ROOT / 'docs/qualification' / f'{version}.json'
     record = json.loads(path.read_text())
     require(record.get('firmware_version') == version, 'Record does not match configured firmware version')
-    carried = []
+    carried, optional = [], []
     pending = validate(record, allow_pending=args.allow_pending, bundle=args.bundle or args.images,
                        release_candidate=args.release_candidate, compare_source=args.images is None,
-                       carried=carried)
+                       carried=carried, optional=optional)
     for item in carried:
         print('CARRIED:', item)
+    for item in optional:
+        print('NOT CHECKED (optional):', item)
     if pending:
         print('Valid partial qualification record; NOT ready for publication.')
         for item in pending:
             print('PENDING:', item)
+    elif record['qualification'] != 'hardware-qualified':
+        print('Required checks complete, but the record is labelled partial; NOT ready for a stable release.')
     else:
         checked = args.bundle or args.images
-        print('Recorded hardware qualification complete' + (
+        print('Recorded hardware qualification complete' + (' for required checks' if optional else '') + (
             '; exact images verified.' if checked else '; supply --bundle or --images before publication.'))
     return 0
 

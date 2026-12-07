@@ -32,6 +32,13 @@ def record():
     return value
 
 
+# The owner's split: these may stay pending in a stable release.
+OPTIONAL = {('ESP8266', 'network_recovery'), ('ESP8266', 'ota_recovery_vendor_rollback'),
+            ('ESP32-C3', 'network_recovery'), ('ESP32-C3', 'ota_recovery_vendor_rollback'),
+            ('ESP32-C3', 'bluetooth_approval_recovery'), ('ESP32-C3', 'signed_bluetooth_ota'),
+            ('release', 'companion_phone_pwa')}
+
+
 class QualificationTests(unittest.TestCase):
     def test_complete_record_is_accepted(self):
         self.assertEqual(qualification.validate(record()), [])
@@ -54,6 +61,7 @@ class QualificationTests(unittest.TestCase):
         value = record()
         value['qualification'] = 'partial'
         value['checks']['companion_phone_pwa']['status'] = 'pending'
+        value['artifacts'][0]['checks']['rest_sse']['status'] = 'pending'
         self.assertTrue(qualification.validate(value, release_candidate=True))
         unchecked = copy.deepcopy(value)
         unchecked['artifacts'][1]['checks']['physical_safety']['status'] = 'pending'
@@ -63,6 +71,79 @@ class QualificationTests(unittest.TestCase):
         failed['artifacts'][0]['checks']['network_recovery']['status'] = 'failed'
         with self.assertRaisesRegex(ValueError, 'failed checks'):
             qualification.validate(failed, release_candidate=True)
+
+    def with_optional_pending(self):
+        value = record()
+        for image in value['artifacts']:
+            for name in image['checks']:
+                if (image['chip_family'], name) in OPTIONAL:
+                    image['checks'][name]['status'] = 'pending'
+        value['checks']['companion_phone_pwa']['status'] = 'pending'
+        return value
+
+    def test_split_names_exactly_the_owner_required_checks(self):
+        required = qualification.required_checks(ROOT)
+        everything = {('ESP8266', n) for n in qualification.COMMON_CHECKS} | \
+            {('ESP32-C3', n) for n in qualification.COMMON_CHECKS | qualification.V2_CHECKS} | \
+            {('release', n) for n in qualification.RELEASE_CHECKS}
+        self.assertEqual(everything - {(label, n) for label, names in required.items() for n in names}, OPTIONAL)
+
+    def test_stable_and_hardware_qualified_allow_pending_optional_checks(self):
+        value = self.with_optional_pending()
+        self.assertEqual(value['qualification'], 'hardware-qualified')
+        optional = []
+        self.assertEqual(qualification.validate(value, optional=optional), [])
+        self.assertEqual(sorted(optional), sorted(f'{label}/{name}' for label, name in OPTIONAL))
+
+    def test_stable_needs_every_required_check(self):
+        for chip, name in (('ESP8266', 'rest_sse'), ('ESP8266', 'signed_http_ota'), ('ESP32-C3', 'mixed_transport_soak'),
+                           ('ESP32-C3', 'physical_safety'), ('ESP32-C3', 'relay_qualification')):
+            with self.subTest(check=f'{chip}/{name}'):
+                value = self.with_optional_pending()
+                image = next(i for i in value['artifacts'] if i['chip_family'] == chip)
+                image['checks'][name]['status'] = 'pending'
+                with self.assertRaisesRegex(ValueError, 'cannot claim'):
+                    qualification.validate(value)
+                value['qualification'] = 'partial'
+                with self.assertRaisesRegex(ValueError, f'incomplete: {chip}/{name}: pending'):
+                    qualification.validate(value)
+
+    def test_failed_optional_check_is_rejected(self):
+        for chip, name in sorted(OPTIONAL):
+            with self.subTest(check=f'{chip}/{name}'):
+                value = self.with_optional_pending()
+                checks = value['checks'] if chip == 'release' else next(
+                    i for i in value['artifacts'] if i['chip_family'] == chip)['checks']
+                checks[name]['status'] = 'failed'
+                with self.assertRaisesRegex(ValueError, 'cannot claim'):
+                    qualification.validate(value)
+                value['qualification'] = 'partial'
+                with self.assertRaisesRegex(ValueError, 'incomplete'):
+                    qualification.validate(value)
+                with self.assertRaisesRegex(ValueError, 'failed checks'):
+                    qualification.validate(value, release_candidate=True)
+
+    def test_optional_checks_must_still_be_recorded(self):
+        value = self.with_optional_pending()
+        del value['artifacts'][1]['checks']['signed_bluetooth_ota']
+        with self.assertRaisesRegex(ValueError, 'required checks missing'):
+            qualification.validate(value)
+        value = self.with_optional_pending()
+        value['checks']['companion_phone_pwa']['summary'] = ' '
+        with self.assertRaisesRegex(ValueError, 'missing summary'):
+            qualification.validate(value)
+
+    def test_split_cannot_make_physical_safety_optional(self):
+        with tempfile.TemporaryDirectory() as folder:
+            impact = json.loads((ROOT / qualification.IMPACT_MAP).read_text())
+            impact['required_for_stable']['ESP8266'].remove('physical_safety')
+            path = Path(folder) / qualification.IMPACT_MAP
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(impact))
+            with self.assertRaisesRegex(ValueError, 'physical_safety must be required'):
+                qualification.validate(record(), repo_root=Path(folder))
+            with self.assertRaisesRegex(ValueError, 'Cannot read required checks'):
+                qualification.validate(record(), repo_root=Path(folder) / 'missing')
 
     def test_short_soak_cannot_be_marked_passed(self):
         value = record()
@@ -263,6 +344,29 @@ class CarryForwardTests(unittest.TestCase):
         self.assertIn(f'ESP8266/rest_sse from {EARLIER}', report)
         self.assertIn(f'release/companion_phone_pwa from {EARLIER}', report)
 
+    def test_stable_with_carried_required_and_pending_optional_checks(self):
+        required = ['rest_sse', 'signed_http_ota', 'mixed_transport_soak']
+        value = carried(LATER, EARLIER, required, chips=('ESP32-C3',))
+        value['artifacts'][1]['checks']['relay_qualification'] = {
+            'status': 'carried', 'carried_from': EARLIER, 'summary': 'Carried.'}
+        for chip, name in OPTIONAL:
+            checks = value['checks'] if chip == 'release' else next(
+                i for i in value['artifacts'] if i['chip_family'] == chip)['checks']
+            checks[name]['status'] = 'pending'
+        # An optional check may also be carried, under the same rules.
+        value['artifacts'][1]['checks']['bluetooth_approval_recovery'] = {
+            'status': 'carried', 'carried_from': EARLIER, 'summary': 'Carried.'}
+        optional, report = [], []
+        self.assertEqual(self.validate(value, optional=optional, carried=report), [])
+        self.assertIn('ESP32-C3/signed_bluetooth_ota', optional)
+        self.assertNotIn('ESP32-C3/bluetooth_approval_recovery', optional)
+        self.assertIn(f'ESP32-C3/bluetooth_approval_recovery from {EARLIER}', report)
+        self.write('src/BluetoothApplication.cpp', '// changed\n')
+        self.commit('bluetooth change')
+        value = carried(LATER, EARLIER, ['bluetooth_approval_recovery'], chips=('ESP32-C3',))
+        with self.assertRaisesRegex(ValueError, 'bluetooth_approval_recovery: cannot carry'):
+            self.validate(value)
+
     def test_docs_and_tests_only_change_carries(self):
         self.write('docs/README.md', 'reworded\n')
         self.write('tests/host/example_test.cpp', '// more tests\n')
@@ -382,7 +486,9 @@ class CarryForwardTests(unittest.TestCase):
             raise ValueError('git unavailable')
         with self.assertRaisesRegex(ValueError, 'git unavailable'):
             self.validate(carried(LATER, EARLIER, ['rest_sse']), git=broken)
-        with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'failed'):
+        with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'git .* failed'):
+            (Path(empty) / 'scripts/release').mkdir(parents=True)
+            shutil.copyfile(ROOT / qualification.IMPACT_MAP, Path(empty) / qualification.IMPACT_MAP)
             qualification.validate(carried(LATER, EARLIER, ['rest_sse']), repo_root=Path(empty))
 
     def test_recorded_source_revision_and_checkout_are_both_checked(self):

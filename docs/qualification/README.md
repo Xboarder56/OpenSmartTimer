@@ -24,7 +24,18 @@ python3 scripts/release/verify_qualification.py \
   --bundle /path/to/firmware-bundle
 ```
 
-Strict validation rejects pending/failed checks, insufficient soak duration and mismatched source or artifact metadata. `scripts/check_release.sh` applies it to stable versions; a prerelease (a version with a `-` part, such as `1.0.0-rc.2`) may be published with pending checks, but its record must still name the exact images, its physical emergency check (`physical_safety`) must have passed on both models, no check may be marked failed, and its changelog must say the checks are partial. The release workflow enforces this when the tag is pushed, and its draft job refuses CI images that differ in any byte from the recorded ones (`--images`). An earlier passed record cannot qualify a changed image, except for individual checks carried forward as described below. Bundles with `source: null` do not establish release source provenance.
+Strict validation rejects a pending required check, any failed check, insufficient soak duration and mismatched source or artifact metadata. `scripts/check_release.sh` applies it to stable versions; a prerelease (a version with a `-` part, such as `1.0.0-rc.2`) may be published with pending checks, but its record must still name the exact images, its physical emergency check (`physical_safety`) must have passed on both models, no check may be marked failed, and its changelog must say the checks are partial. The release workflow enforces this when the tag is pushed, and its draft job refuses CI images that differ in any byte from the recorded ones (`--images`). An earlier passed record cannot qualify a changed image, except for individual checks carried forward as described below. Bundles with `source: null` do not establish release source provenance.
+
+## Required and optional checks
+
+Every record lists every check, each with a status and a summary. A stable release, and any record labelled `hardware-qualified`, needs the **required** checks `passed` or validly `carried`:
+
+- both models: `rest_sse`, `signed_http_ota`, `mixed_transport_soak` and `physical_safety`;
+- V2 only: `relay_qualification`.
+
+The **optional** checks (`network_recovery` and `ota_recovery_vendor_rollback` on both models, `bluetooth_approval_recovery` and `signed_bluetooth_ota` on V2, and the release-level `companion_phone_pwa`) may stay `pending`, or be `passed` or carried under the same rules. None of them may be `failed`: a failed check, optional or not, blocks a stable release, a release candidate and the `hardware-qualified` label. The verifier prints each optional check that is still pending (`NOT CHECKED (optional): ESP32-C3/signed_bluetooth_ota`) so the reviewer sees what was not bench-checked. A stable release with optional checks pending should name them under **Known limits** in its `CHANGELOG.md` section, in terms an owner understands.
+
+The split lives in `required_for_stable` in [`scripts/release/qualification_impact.json`](../../scripts/release/qualification_impact.json), next to the impact map, so changing it invalidates carries like any other change to that file. `physical_safety` cannot be made optional.
 
 ## Carrying a check forward
 
