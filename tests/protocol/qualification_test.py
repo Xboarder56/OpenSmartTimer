@@ -146,6 +146,20 @@ class QualificationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Cannot read required checks'):
                 qualification.validate(record(), repo_root=Path(folder) / 'missing')
 
+    def test_map_refuses_invalid_version_specs(self):
+        impact = json.loads((ROOT / qualification.IMPACT_MAP).read_text())
+        good = {'prefix': 'firmware_version = ', 'suffix': '', 'count': 1}
+        self.assertEqual(qualification.parse_map(json.dumps(impact), 'test')['version_files']['platformio.ini'], good)
+        for spec in ({'pattern': '^firmware_version = {version}$', 'count': 1},
+                     {'prefix': 'firmware_version = ', 'count': 1},
+                     {**good, 'prefix': ''}, {**good, 'prefix': '  '}, {**good, 'prefix': 'a\nb'},
+                     {**good, 'suffix': '\r'}, {**good, 'suffix': None},
+                     {**good, 'count': 0}, {**good, 'count': '1'}, {**good, 'count': True},
+                     {**good, 'extra': 1}, 'firmware_version = '):
+            with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, 'version_files/platformio.ini'):
+                impact['version_files']['platformio.ini'] = spec
+                qualification.parse_map(json.dumps(impact), 'test')
+
     def test_short_soak_cannot_be_marked_passed(self):
         value = record()
         value['artifacts'][0]['checks']['mixed_transport_soak']['duration_seconds'] = 7199
@@ -361,6 +375,9 @@ class CarryForwardTests(unittest.TestCase):
         return self.git('rev-parse', 'HEAD').decode().strip()
 
     def validate(self, value, **options):
+        # Every record after 1.0.0-rc.3 names its source; default to the checkout.
+        if value.get('source') is None and value['firmware_version'] not in qualification.UNSOURCED_RECORDS:
+            value['source'] = {'repository': 'example-owner/OpenSmartTimer', 'revision': self.head()}
         return qualification.validate(value, repo_root=self.repo, **options)
 
     def assert_blocks(self, path, checks, version=LATER, earlier=EARLIER):
@@ -385,15 +402,22 @@ class CarryForwardTests(unittest.TestCase):
         (self.repo / qualification.IMPACT_MAP).write_text(self.map_text(change))
 
     def tag_release(self, version, map_text, source=None):
-        """Tag `version` with a passed record and the given map (None: no map)."""
-        value = versioned(version)
-        value['source'] = source
-        self.write(f'docs/qualification/{version}.json', json.dumps(value))
+        """Tag `version` with a passed record and the given map (None: no map).
+
+        Without an explicit source, the images are built from the commit just
+        before the record, which already has the given map.
+        """
         path = self.repo / qualification.IMPACT_MAP
         if map_text is None:
             path.unlink()
         else:
             path.write_text(map_text)
+        if source is None:
+            self.commit(f'{version} source')
+            source = {'repository': 'example-owner/OpenSmartTimer', 'revision': self.head()}
+        value = versioned(version)
+        value['source'] = source
+        self.write(f'docs/qualification/{version}.json', json.dumps(value))
         self.commit(version)
         self.git('tag', f'v{version}')
         path.write_text(self.map_text())
@@ -516,7 +540,7 @@ class CarryForwardTests(unittest.TestCase):
         self.commit('bump action pin')
         self.assert_carries(V2_CARRYABLE)
         for change in ({'pio': '6.2.0'}, {'env': '\n        env:\n          OPENSMARTTIMER_RELAY: disabled'},
-                       {'action': 'example-owner/setup-python'}):
+                       {'action': 'example-owner/setup-python'}, {'sha': 'b' * 40 + ' --ignore-version-check'}):
             with self.subTest(change=change):
                 self.write('.github/workflows/ci.yml', CI.format(**{**base, 'sha': 'b' * 40, **change}))
                 self.commit('change ci')
@@ -559,10 +583,32 @@ class CarryForwardTests(unittest.TestCase):
         self.commit('duplicated version line')
         self.assert_blocks('relay/src/ostrelay/__init__.py', ['relay_qualification'])
 
+    def test_repeated_version_line_fails_the_count_on_both_sides(self):
+        # The line appears twice before and after: the normalized bytes match,
+        # so only the count can refuse it.
+        self.write('relay/src/ostrelay/__init__.py', f'__version__ = "{EARLIER}"\n' * 2)
+        self.commit('duplicated at the earlier release')
+        self.git('tag', '-f', f'v{EARLIER}')
+        self.write('relay/src/ostrelay/__init__.py', f'__version__ = "{LATER}"\n' * 2)
+        self.commit('duplicated at the source')
+        self.assert_blocks('relay/src/ostrelay/__init__.py', ['relay_qualification'])
+
+    def test_version_text_in_the_map_is_literal(self):
+        # Review V1: a regular expression in the map is matched as text, not as a pattern.
+        self.write_versions('1.0.1')
+        self.tag_release('1.0.1', None)
+        def loose(impact):
+            impact['version_files']['platformio.ini'] = {'prefix': '(?s:.*)firmware_version = ', 'suffix': '(?s:.*)',
+                                                         'count': 1}
+        self.edit_map(loose)
+        self.write_versions('1.0.2', dep='1.0.1')
+        self.commit('1.0.2 with a dependency change, map loosened')
+        self.assert_blocks('platformio.ini', ['rest_sse'], version='1.0.2', earlier='1.0.1')
+
     def test_source_map_cannot_add_its_own_normalizations(self):
         # Review M2: exemptions apply only where every map grants them.
         def versions(impact):
-            impact['version_files']['src/main.cpp'] = {'pattern': '^// version {version}$', 'count': 1}
+            impact['version_files']['src/main.cpp'] = {'prefix': '// version ', 'suffix': '', 'count': 1}
         self.write('src/main.cpp', f'// version {EARLIER}\n')
         self.commit('versioned source')
         self.git('tag', '-f', f'v{EARLIER}')
@@ -623,7 +669,7 @@ class CarryForwardTests(unittest.TestCase):
         self.commit('record a failure')
         self.write(f'docs/qualification/{LATER}.json', json.dumps(carried(LATER, EARLIER, ['rest_sse'], chips=V2)))
         self.commit('replace it with a carry')
-        with self.assertRaisesRegex(ValueError, 'ESP32-C3/rest_sse: a committed revision of the 1.0.0 record marked this check failed'):
+        with self.assertRaisesRegex(ValueError, 'ESP32-C3/rest_sse: a record for 1.0.0-rc.3 or later was committed with this check failed'):
             self.validate(carried(LATER, EARLIER, ['rest_sse'], chips=V2))
         self.assert_carries(['relay_qualification'])
         self.write(f'docs/qualification/{LATER}.json', '{broken')
@@ -645,8 +691,55 @@ class CarryForwardTests(unittest.TestCase):
         value = carried(LATER, '1.0.0-rc.4', ['rest_sse'], chips=V2)
         value['artifacts'][1]['checks']['relay_qualification'] = {
             'status': 'carried', 'carried_from': EARLIER, 'summary': 'Carried.'}
-        with self.assertRaisesRegex(ValueError, 'relay_qualification: a committed revision of the 1.0.0 record marked this check failed'):
+        with self.assertRaisesRegex(ValueError, 'relay_qualification: a record for 1.0.0-rc.3 or later was committed with this check failed'):
             self.validate(value)
+
+    def assert_failure_blocks(self, check='relay_qualification'):
+        with self.assertRaisesRegex(ValueError, f'{check}: a record for {re.escape(EARLIER)} or later was committed'):
+            self.validate(carried(LATER, EARLIER, [check], chips=V2))
+        self.assert_carries(['rest_sse'])
+
+    def test_earlier_record_amended_to_failed_after_its_tag_blocks(self):
+        # Review F5: rc.3's own record later marks the check failed.
+        self.write(f'docs/qualification/{EARLIER}.json',
+                   json.dumps(versioned(EARLIER, {('ESP32-C3', 'relay_qualification'): 'failed'})))
+        self.commit('rc.3: relay found failing')
+        self.assert_failure_blocks()
+
+    def test_failure_in_an_untagged_intermediate_record_blocks(self):
+        # Review F6: an untagged rc.4 bench run failed the check.
+        self.write('docs/qualification/1.0.0-rc.4.json',
+                   json.dumps(versioned('1.0.0-rc.4', {('ESP32-C3', 'relay_qualification'): 'failed'})))
+        self.commit('rc.4 bench: relay failed')
+        self.assert_failure_blocks()
+        # Records older than the one carried from do not count.
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        self.write('docs/qualification/1.0.0-rc.2.json',
+                   json.dumps(versioned('1.0.0-rc.2', {('ESP32-C3', 'relay_qualification'): 'failed'})))
+        self.commit('rc.2 record')
+        self.assert_carries(['relay_qualification'])
+
+    def test_failure_on_a_side_branch_reverted_before_merge_blocks(self):
+        # Review F7: the merged tree never shows the failure; only the side branch does.
+        self.write(f'docs/qualification/{LATER}.json', json.dumps(versioned(LATER)))
+        self.commit('1.0.0 record')
+        self.git('checkout', '-q', '-b', 'bench')
+        self.write(f'docs/qualification/{LATER}.json',
+                   json.dumps(versioned(LATER, {('ESP32-C3', 'relay_qualification'): 'failed'})))
+        self.commit('failed')
+        self.write(f'docs/qualification/{LATER}.json', json.dumps(versioned(LATER)))
+        self.commit('back')
+        self.git('checkout', '-q', 'main')
+        self.write('docs/README.md', 'other\n')
+        self.commit('other')
+        self.git('merge', '-q', '--no-ff', '-m', 'merge', 'bench')
+        self.assert_failure_blocks()
+
+    def test_record_without_source_is_refused_after_rc3(self):
+        value = versioned(LATER)
+        with self.assertRaisesRegex(ValueError, 'Missing source provenance'):
+            qualification.validate(value, repo_root=self.repo)
+        self.assertEqual(qualification.validate(versioned(EARLIER), repo_root=self.repo), [])
 
     def test_recorded_source_revision_and_checkout_are_both_checked(self):
         value = carried(LATER, EARLIER, ['relay_qualification'], chips=V2)
@@ -706,7 +799,9 @@ class CarryForwardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'git .* failed'):
             (Path(empty) / 'scripts/release').mkdir(parents=True)
             shutil.copyfile(ROOT / qualification.IMPACT_MAP, Path(empty) / qualification.IMPACT_MAP)
-            qualification.validate(carried(LATER, EARLIER, ['rest_sse']), repo_root=Path(empty))
+            value = carried(LATER, EARLIER, ['rest_sse'])
+            value['source'] = {'repository': 'example-owner/OpenSmartTimer', 'revision': self.head()}
+            qualification.validate(value, repo_root=Path(empty))
 
     # The map across releases
 

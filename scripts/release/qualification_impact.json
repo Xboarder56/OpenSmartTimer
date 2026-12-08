@@ -7,7 +7,7 @@
     "A carry is judged against this map at the source and at the earlier release, and blocked if either map blocks it; a path is exempt only if every map exempts it.",
     "required_for_stable: checks a stable release needs passed or carried; the others are optional, must still be recorded and may never be failed.",
     "action_pins: in these workflows only the commit SHA (and its comment) of a pinned 'uses:' action may change.",
-    "version_files: a difference made only of the anchored version line, matched exactly 'count' times on both sides, is not a change.",
+    "version_files: a difference made only of one whole line, prefix + version + suffix taken literally, found exactly 'count' times on both sides, is not a change.",
     "verify_qualification.py and this file decide carries but are not inputs, so the verifier never counts them."
   ],
   "required_for_stable": {
@@ -133,23 +133,28 @@
   ],
   "version_files": {
     "platformio.ini": {
-      "pattern": "^firmware_version = {version}$",
+      "prefix": "firmware_version = ",
+      "suffix": "",
       "count": 1
     },
     "relay/pyproject.toml": {
-      "pattern": "^version = \"{version}\"$",
+      "prefix": "version = \"",
+      "suffix": "\"",
       "count": 1
     },
     "relay/src/ostrelay/__init__.py": {
-      "pattern": "^__version__ = \"{version}\"$",
+      "prefix": "__version__ = \"",
+      "suffix": "\"",
       "count": 1
     },
     "relay/docker-compose.yml": {
-      "pattern": "^    image: ostrelay:{version}$",
+      "prefix": "    image: ostrelay:",
+      "suffix": "",
       "count": 1
     },
     "relay/tests/compose.yml": {
-      "pattern": "^    image: ostrelay-test:{version}$",
+      "prefix": "    image: ostrelay-test:",
+      "suffix": "",
       "count": 1
     }
   }

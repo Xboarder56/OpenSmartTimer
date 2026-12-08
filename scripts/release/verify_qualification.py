@@ -35,6 +35,8 @@ V2_CHECKS = {'bluetooth_approval_recovery', 'signed_bluetooth_ota', 'relay_quali
 RELEASE_CHECKS = {'companion_phone_pwa'}
 # The emergency release must be shown on the exact bytes of every release.
 NEVER_CARRIED = {'physical_safety'}
+# Records written before provenance was recorded. Every later record names its source revision.
+UNSOURCED_RECORDS = {'1.0.0-rc.3'}
 IMPACT_MAP = 'scripts/release/qualification_impact.json'
 ACTION_PIN = re.compile(rb'(?m)^(\s*(?:-\s+)?uses:\s+[\w.-]+/[\w./-]+)@[0-9a-f]{40}(?:[ \t]+#[^\n]*)?$')
 VERSION_PATTERN = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?'
@@ -78,14 +80,12 @@ def parse_map(data, where):
     versions = impact.get('version_files')
     require(isinstance(versions, dict), fail('version_files'))
     for path, spec in versions.items():
-        require(isinstance(spec, dict) and set(spec) == {'pattern', 'count'}
-                and isinstance(spec['pattern'], str) and spec['pattern'].count('{version}') == 1
-                and spec['pattern'].startswith('^') and spec['pattern'].endswith('$')
+        # Literal text around the version on one whole line; never a pattern.
+        require(isinstance(spec, dict) and set(spec) == {'prefix', 'suffix', 'count'}
+                and isinstance(spec['prefix'], str) and spec['prefix'].strip()
+                and isinstance(spec['suffix'], str)
+                and not any(char in spec['prefix'] + spec['suffix'] for char in '\r\n')
                 and type(spec['count']) is int and spec['count'] > 0, fail(f'version_files/{path}'))
-        try:
-            re.compile(spec['pattern'].replace('{version}', 'x').encode())
-        except re.error as error:
-            raise ValueError(fail(f'version_files/{path}: {error}')) from error
     split = impact.get('required_for_stable')
     require(isinstance(split, dict) and split.keys() == KNOWN_CHECKS.keys(), fail('required_for_stable must name both models and release'))
     for label, names in split.items():
@@ -273,7 +273,8 @@ class CarryContext:
             # Only the anchored version line may differ, exactly `count` times.
             normalized = []
             for data, version in ((before, earlier), (after, self.version)):
-                pattern = re.compile(spec['pattern'].replace('{version}', re.escape(version)).encode(), re.MULTILINE)
+                pattern = re.compile(('^' + re.escape(spec['prefix']) + re.escape(version) + re.escape(spec['suffix'])
+                                      + '$').encode(), re.MULTILINE)
                 data, found = pattern.subn(b'<version line>', data)
                 if found != spec['count']:
                     return False
@@ -281,23 +282,39 @@ class CarryContext:
             before, after = normalized
         return before == after
 
-    def failed_before(self, tag):
-        """(label, name) pairs any committed revision of this version's record marked failed."""
-        if tag not in self.failed:
-            path = f'docs/qualification/{self.version}.json'
+    def failed_since(self, tag, earlier):
+        """(label, name) pairs marked failed in any record for `earlier` or later written after `tag`.
+
+        Every commit reachable from the source that touched docs/qualification/
+        counts, side branches included; history rewritten away cannot be seen.
+        """
+        key = (tag, earlier)
+        if key not in self.failed:
             failed = set()
+            commits = set()
             for revision in self.revisions:
-                for commit in self.git('rev-list', '--full-history', f'{tag}..{revision}', '--', path).split():
-                    commit = commit.decode()
-                    if not self.exists(commit, path):
+                commits |= set(self.git('rev-list', '--full-history', f'{tag}..{revision}', '--',
+                                        'docs/qualification/').split())
+            for commit in sorted(commit.decode() for commit in commits):
+                # -m: a merge counts with whatever it differs in from each parent.
+                touched = self.git('diff-tree', '-m', '-r', '--root', '--no-commit-id', '--name-only', '-z',
+                                   commit, '--', 'docs/qualification/').split(b'\0')
+                for raw in dict.fromkeys(touched):
+                    path = raw.decode('utf-8', 'surrogateescape')
+                    if not path.endswith('.json') or not self.exists(commit, path):
                         continue
                     try:
-                        earlier_record = json.loads(self.git('show', f'{commit}:{path}'))
+                        value = json.loads(self.git('show', f'{commit}:{path}'))
                     except ValueError as error:
                         raise ValueError(f'Cannot read {path} at {commit} to check for failed results: {error}') from error
-                    failed |= {key for key, status in record_checks(earlier_record).items() if status == 'failed'}
-            self.failed[tag] = failed
-        return self.failed[tag]
+                    version = value.get('firmware_version') if isinstance(value, dict) else None
+                    require(isinstance(version, str) and re.fullmatch(VERSION_PATTERN, version)
+                            and path == f'docs/qualification/{version}.json',
+                            f'{path} at {commit} does not name its version; cannot check for failed results')
+                    if version_key(version) >= version_key(earlier):
+                        failed |= {check for check, status in record_checks(value).items() if status == 'failed'}
+            self.failed[key] = failed
+        return self.failed[key]
 
     def resolve(self, label, chip, name, check):
         earlier = check.get('carried_from')
@@ -308,8 +325,8 @@ class CarryContext:
         record, changed, maps, tag = self.changed(earlier)
         require(record_checks(record).get((label, name)) == 'passed',
                 f'{label}/{name}: {earlier} has no passed result for this check to carry')
-        require((label, name) not in self.failed_before(tag),
-                f'{label}/{name}: a committed revision of the {self.version} record marked this check failed')
+        require((label, name) not in self.failed_since(tag, earlier),
+                f'{label}/{name}: a record for {earlier} or later was committed with this check failed')
         hits = sorted({path for impact in maps for path in changed if name in blocked_by(impact, path)})
         require(not hits, f'{label}/{name}: cannot carry from {earlier}; changed since v{earlier}: ' + ', '.join(hits))
 
@@ -326,6 +343,7 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
     require(record.get('qualification') in {'partial', 'hardware-qualified'}, 'Invalid qualification label')
     require(isinstance(record.get('recorded_utc'), str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', record['recorded_utc']), 'Missing recorded UTC timestamp')
     source = record.get('source')
+    require(source is not None or version in UNSOURCED_RECORDS, 'Missing source provenance')
     require(source is None or (isinstance(source, dict) and re.fullmatch(r'[0-9a-f]{40}', source.get('revision', ''))
                               and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', source.get('repository', ''))), 'Invalid source provenance')
     artifacts = record.get('artifacts')
