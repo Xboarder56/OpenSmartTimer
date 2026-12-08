@@ -60,7 +60,8 @@ and staying released; emergency release while running, paused or with controls
 locked; start refused while the input is held and after a reset with it held;
 a reset mid-session booting released; duration limits; stale-boot, Bluetooth
 and relay rejections; the wrap; loop stalls (V2 deadline backstop and
-watchdog); and share-link hold limits. A seeded soak then runs random commands,
+watchdog); commands that arrive after the deadline but before the loop
+records it; and share-link hold limits. A seeded soak then runs random commands,
 emergency presses, stalls and resets over thousands of simulated days. It
 checks every loop pass, interrupt, backstop firing, command and boot against a
 separate model of when the lock may be engaged. On failure it prints the seed.

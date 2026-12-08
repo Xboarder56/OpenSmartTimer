@@ -833,7 +833,8 @@ void scenarioLoopStall() {
 // 7b. A command that arrives after the deadline but before the loop's next
 // tick() (the loop was busy, e.g. in a network handler; on V2 inside the
 // backstop's 200 ms grace) finds an expired session. It releases the lock at
-// once with reason Expired and is not applied; it never extends the session.
+// once with reason Expired and is not applied; it never extends or locks the
+// session.
 
 // Runs a session of 10 s and leaves the loop stalled lateMs past its deadline,
 // with the output still engaged.
@@ -898,12 +899,79 @@ void scenarioOverdueCommand() {
 
   context.scenario = "overdue relay adjust from a share link releases";
   overdueSession(timer, late);
-  expectRelay(timer.relay(linkRequest(timer, TimerOp::Adjust, kMinute, kHour)),
-              ResultCode::InvalidState, false);
+  MutationRequest overdueAdjust = linkRequest(timer, TimerOp::Adjust, kMinute, kHour);
+  overdueAdjust.op_id = "overdue-adjust";
+  const auto adjusted = timer.relay(overdueAdjust);
+  expectRelay(adjusted, ResultCode::InvalidState, false);
+  CHECK(!adjusted.duplicate);
   expectReleasedByCommand(timer);
   CHECK(!snap(timer).holdLimited);
+  // Nothing was remembered for that operation: its retry is not a duplicate,
+  // and the same id is still free for another command.
+  overdueAdjust.command_expires_ms = timer.board().millis() + 30 * kSecond;
+  overdueAdjust.authorized_at_ms = timer.board().millis();
+  const auto retried = timer.relay(overdueAdjust);
+  CHECK(!retried.duplicate && retried.code != ResultCode::Applied);
+  MutationRequest reuse = relayRequest(timer, TimerOp::Start, 10 * kSecond);
+  reuse.op_id = "overdue-adjust";
+  expectRelay(timer.relay(reuse), ResultCode::Applied, true);
+  CHECK(engaged(timer));
+  expectRelay(timer.relay(relayRequest(timer, TimerOp::Release)), ResultCode::Applied, true);
+
+  // A share link's Lock would also set its hold limit and re-arm the backstop
+  // from now, later than the deadline allows.
+  context.scenario = "overdue relay lock from a share link releases";
+  overdueSession(timer, late);
+  expectRelay(timer.relay(linkRequest(timer, TimerOp::LockControls, 0, kHour)),
+              ResultCode::InvalidState, false);
+  expectReleasedByCommand(timer);
+  CHECK(!snap(timer).holdLimited && !snap(timer).sealed);
 #endif
+  context.scenario = "overdue lock controls releases";
+  overdueSession(timer, late);
+  expect(timer.command(simple(TimerCommandOp::LockControls)),
+         TimerCommandResult::InvalidState, false);
+  expectReleasedByCommand(timer);
 }
+
+#if defined(SMART_TIMER_HARDWARE_V2)
+// Two share links: link A's hold limit has passed when link B (valid for an
+// hour) sends a command before the loop or backstop recorded A's limit. A's
+// limit releases the session; B's command is not applied and its later limit
+// is never set.
+void scenarioOverdueHoldLimit() {
+  for (const TimerOp op : {TimerOp::Adjust, TimerOp::Resume, TimerOp::LockControls}) {
+    VirtualTimer timer;
+    begin(timer, std::string("expired link limit is not replaced by another link's ") +
+                     (op == TimerOp::Adjust ? "adjust" : op == TimerOp::Resume ? "resume"
+                                                                              : "lock"));
+    timer.boot();
+    timer.run(kSecond);
+    startSession(timer, 10 * kMinute);
+    // Link A pauses with 5 s left on its link; that limit now holds the
+    // session, paused or (after a local Resume) running.
+    expectRelay(timer.relay(linkRequest(timer, TimerOp::Pause, 0, 5 * kSecond)),
+                ResultCode::Applied, true);
+    if (op != TimerOp::Resume) {
+      expect(timer.command(simple(TimerCommandOp::Resume)), TimerCommandResult::Applied, true);
+    }
+    const uint64_t limitAt = timer.board().now() + 5 * kSecond;
+    CHECK(snap(timer).holdLimited);
+    timer.run(4 * kSecond);
+    timer.stall(limitAt + kGrace / 2 - timer.board().now());
+    CHECK(engaged(timer));
+    expectRelay(timer.relay(linkRequest(timer, op, op == TimerOp::Adjust ? kSecond : 0, kHour)),
+                ResultCode::InvalidState, false);
+    CHECK(!engaged(timer));
+    CHECK(lastEdge(timer).atMs == timer.board().now());
+    CHECK(snap(timer).lastReleaseReason == ReleaseReason::ShareLinkExpired);
+    CHECK(!snap(timer).holdLimited);
+    const uint64_t at = timer.board().now();
+    timer.run(2 * kHour, kSecond);
+    CHECK(!engaged(timer) && engagementsSince(timer, at) == 0);
+  }
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // 8. Share-link hold limit (V2 relay): opens at the link's expiry even when
@@ -983,6 +1051,7 @@ int main() {
   scenarioLoopStall();
   scenarioOverdueCommand();
 #if defined(SMART_TIMER_HARDWARE_V2)
+  scenarioOverdueHoldLimit();
   scenarioShareLinkLimit();
 #endif
   std::printf("virtual timer %s: scenarios passed\n", VARIANT);
@@ -1040,11 +1109,14 @@ struct Issued {
   int32_t value = 0;
   bool staleBoot = false;
   bool unauthorized = false;
+  bool staleSession = false;  // a session precondition that does not match
+  bool pastWrap = false;      // relay expiry beyond the 32-bit uptime wrap
   bool link = false;          // relay share link with a lifetime
   uint64_t linkExpiresAt = 0; // simulated ms
   uint64_t linkLifetime = 0;
   bool applied = false;
   bool changed = false;
+  unsigned code = 0;  // the transport's own result code, for messages
   const char* transport = "authority";
 };
 
@@ -1123,7 +1195,7 @@ class Soak {
               format("released at %llu, but a loop pass at %llu was already past %llu, ",
                      releasedAt, lastObservedPassAt_, dueAt) + where);
     if (VirtualTimer::kHasBackstop) {
-      const uint64_t bound = std::max(dueAt, overdueLockAt_) + kGrace;
+      const uint64_t bound = dueAt + kGrace;
       CHECK_MSG(releasedAt <= bound,
                 format("released at %llu, due %llu, backstop bound %llu, ", releasedAt,
                        dueAt, bound) + where);
@@ -1176,8 +1248,8 @@ class Soak {
   }
 
   // Release no later than its time allows: a loop pass at or after it, and on
-  // V2 the backstop kGraceMs after it. No command may move that bound (one
-  // known exception, see LockControls in applyToShadow()).
+  // V2 the backstop kGraceMs after it. No command may move that bound: a
+  // session past its deadline is never extended, locked or re-armed.
   void checkLate(uint64_t releaseAt, const char* what) {
     const uint64_t now = timer_.board().now();
     if (now < releaseAt) return;
@@ -1185,7 +1257,7 @@ class Soak {
               std::string(what) + format(": engaged after a loop pass at %llu, due %llu",
                                          timer_.lastLoopPassAt(), releaseAt));
     if (VirtualTimer::kHasBackstop) {
-      const uint64_t bound = std::max(releaseAt, overdueLockAt_) + kGrace;
+      const uint64_t bound = releaseAt + kGrace;
       CHECK_MSG(now < bound, std::string(what) +
                                  format(": engaged at %llu, backstop bound %llu", now, bound));
     }
@@ -1283,13 +1355,16 @@ class Soak {
       issued.staleBoot = true;
     }
     if (issued.op != TimerCommandOp::Start && rng_.percent(50)) {
-      command.session = rng_.percent(85)
-          ? TimerPrecondition::of(timer_.timer().sessionSequence())
-          : TimerPrecondition::of(static_cast<uint32_t>(rng_.below(5)));
+      const uint32_t session = rng_.percent(85)
+          ? timer_.timer().sessionSequence()
+          : static_cast<uint32_t>(rng_.below(5));
+      command.session = TimerPrecondition::of(session);
+      issued.staleSession = session != timer_.timer().sessionSequence();
     }
     const TimerCommandOutcome outcome = timer_.command(command);
     issued.applied = outcome.result == TimerCommandResult::Applied;
     issued.changed = outcome.changed;
+    issued.code = static_cast<unsigned>(outcome.result);
   }
 
 #if defined(SMART_TIMER_HARDWARE_V2)
@@ -1307,12 +1382,15 @@ class Soak {
     }
     uint32_t session = issued.op == TimerCommandOp::Start ? 0 : timer_.timer().sessionSequence();
     if (rng_.percent(5)) session = static_cast<uint32_t>(rng_.below(5));
+    issued.staleSession = issued.op != TimerCommandOp::Start &&
+                          session != timer_.timer().sessionSequence();
     issued.unauthorized = rng_.percent(5);
     const BleControlExecution execution =
         timer_.ble(opcode, boot, session, issued.value, 0, !issued.unauthorized,
                    static_cast<uint32_t>(rng_.next()));
     issued.applied = execution.code == BleControlResultCode::Applied;
     issued.changed = execution.changed;
+    issued.code = static_cast<unsigned>(execution.code);
     if (issued.unauthorized) CHECK(execution.code == BleControlResultCode::Unauthorized);
   }
 
@@ -1330,8 +1408,10 @@ class Soak {
       boot = stale;
       issued.staleBoot = true;
     }
+    const bool sessionOk = rng_.percent(90);
+    issued.staleSession = issued.op != TimerCommandOp::Start && !sessionOk;
     MutationRequest request{kOps[static_cast<uint8_t>(issued.op)], nullptr, boot,
-                            rng_.percent(90) ? session : "zz", issued.value, 0};
+                            sessionOk ? session : "zz", issued.value, 0};
     if (rng_.percent(60)) {
       const uint32_t now = timer_.board().millis();
       issued.link = true;
@@ -1340,10 +1420,17 @@ class Soak {
       request.authorized_at_ms = now;
       request.command_expires_ms = now + 30 * kSecond;
       request.token_expires_ms = now + static_cast<uint32_t>(issued.linkLifetime);
+      // The relay client refuses an expiry past the uptime wrap and mints no
+      // link that crosses it (docs/RELAY_PROTOCOL.md); the timer then sees
+      // an expiry before authorized_at and answers expired.
+      issued.pastWrap = static_cast<uint64_t>(now) + 30 * kSecond > UINT32_MAX ||
+                        static_cast<uint64_t>(now) + issued.linkLifetime > UINT32_MAX;
     }
     const auto outcome = timer_.relay(request);
     issued.applied = outcome.code == ResultCode::Applied;
     issued.changed = outcome.changed;
+    issued.code = static_cast<unsigned>(outcome.code);
+    if (issued.pastWrap) CHECK(outcome.code == ResultCode::Expired);
   }
 #endif
 
@@ -1374,7 +1461,8 @@ class Soak {
     ++stats_.commands;
     const std::string label = std::string(issued.transport) + " " +
                               std::to_string(static_cast<int>(issued.op)) + " value " +
-                              std::to_string(issued.value);
+                              std::to_string(issued.value) + " -> code " +
+                              std::to_string(issued.code);
 
     const bool started = issued.op == TimerCommandOp::Start && issued.applied && issued.changed;
     scanTrace("command " + label, started);
@@ -1396,6 +1484,50 @@ class Soak {
                                issued.op == TimerCommandOp::Adjust;
     CHECK_MSG(!(accepted && needsUnlocked && before.sealed),
               "command accepted while controls are locked: " + label);
+
+    // A session past its deadline or its share-link limit at the command's
+    // time has expired, whether or not a loop pass recorded it yet. No
+    // command may change it; one that reaches the timer releases it with the
+    // reason the loop would have used.
+    const bool overdueRun = before.state == TimerState::Running && now >= before.due;
+    const bool overdueHold = before.state != TimerState::Open && before.hold &&
+                             now >= before.holdAt;
+    const bool valid = !issued.staleBoot && !issued.unauthorized && !issued.staleSession &&
+                       !issued.pastWrap;
+    if (overdueRun || overdueHold) {
+      CHECK_MSG(!(accepted && issued.op != TimerCommandOp::Release),
+                format("command applied to an expired session (due %llu, limit %llu, now %llu), ",
+                       before.due, before.hold ? before.holdAt : 0, now) + label);
+      const bool reachesTimer =
+          valid && !before.sealed &&
+          (issued.op == TimerCommandOp::Release ||
+           (issued.op == TimerCommandOp::Adjust && issued.value < 0) ||
+           (issued.op == TimerCommandOp::Pause && before.state == TimerState::Running &&
+            settings.allowPause) ||
+           (issued.op == TimerCommandOp::LockControls &&
+            before.state == TimerState::Running && settings.allowControlLock));
+      if (reachesTimer) {
+        const ReleaseReason reason =
+            overdueRun ? ReleaseReason::Expired : ReleaseReason::ShareLinkExpired;
+        CHECK_MSG(!timer_.board().lockEngaged() && snap(timer_).state == TimerState::Open &&
+                      snap(timer_).lastReleaseReason == reason,
+                  "expired session not released by " + label);
+      }
+    }
+
+    // Liveness: a valid request that opens the lock works, at that instant.
+    if (valid && before.state != TimerState::Open && !before.sealed) {
+      if (issued.op == TimerCommandOp::Release) {
+        CHECK_MSG(issued.applied && !timer_.board().lockEngaged(),
+                  "valid release did not open the lock: " + label);
+      }
+      if (issued.op == TimerCommandOp::Adjust && issued.value < 0 &&
+          static_cast<int64_t>(before.remaining(now)) + issued.value <= 0) {
+        CHECK_MSG((issued.applied || overdueRun || overdueHold) &&
+                      !timer_.board().lockEngaged(),
+                  "valid adjust to zero did not open the lock: " + label);
+      }
+    }
 
     if (accepted) applyToShadow(issued, before, settings, now);
     reconcile();
@@ -1438,11 +1570,6 @@ class Soak {
         break;
       case TimerCommandOp::Adjust: {
         CHECK(before.state != TimerState::Open);
-        // A running session past its deadline has expired, even before a
-        // loop pass records it: Adjust releases it and is not applied.
-        CHECK_MSG(!(before.state == TimerState::Running && now >= before.due),
-                  format("adjust applied to a session due at %llu, now %llu",
-                         before.due, now));
         const int64_t adjusted = static_cast<int64_t>(before.remaining(now)) + issued.value;
         if (adjusted <= 0) {
           CHECK(snap(timer_).lastReleaseReason == ReleaseReason::AdjustedToZero);
@@ -1463,11 +1590,6 @@ class Soak {
       case TimerCommandOp::LockControls:
         CHECK(before.state == TimerState::Running && settings.allowControlLock);
         shadow_.sealed = true;
-        // KNOWN OPEN (V2): setSealed() has no overdue check, so a share link's
-        // Lock on a session already past its deadline is applied and its hold
-        // limit re-arms the backstop from now, up to kGraceMs later than the
-        // deadline allows. Tolerated for this one case only.
-        if (issued.link && before.due <= now) overdueLockAt_ = now;
         break;
       case TimerCommandOp::Identify:
         CHECK(before.state == TimerState::Open);
@@ -1502,8 +1624,34 @@ class Soak {
       // Loop stall; on V2 a stall past 20 s is a watchdog reset.
       timer_.stall(rng_.percent(10) ? rng_.between(15 * kSecond, 30 * kSecond)
                                     : rng_.between(50, 5 * kSecond));
+    } else if (pick < 730) {
+      commandJustAfterDue();
     }
   }
+
+  // The model's next timed release (deadline or share-link limit), or kNever.
+  uint64_t nextDue() const {
+    uint64_t next = VirtualTimer::kNever;
+    if (shadow_.state == TimerState::Running) next = shadow_.due;
+    if (shadow_.hold) next = std::min(next, shadow_.holdAt);
+    return next;
+  }
+
+  // Loop passes stop just before the next timed release, and a command
+  // arrives up to 250 ms after it (on V2, before or after the backstop).
+  void commandJustAfterDue() {
+    const uint64_t next = nextDue();
+    const uint64_t now = timer_.board().now();
+    if (!timer_.inputsSettled() || next == VirtualTimer::kNever || next <= now + 1) return;
+    const uint64_t lead = 50 + margin();
+    timer_.runUntil(next - 1, 10, next > now + 1 + lead ? next - 1 - lead : 0);
+    timer_.stall(1 + rng_.below(250));
+    command();
+  }
+
+  // Loop passes run for at least this long before each timed release, so a
+  // release that comes early is seen rather than skipped over.
+  uint64_t margin() { return rng_.below(3 * kSecond); }
 
   void advance() {
     static constexpr uint64_t kPeriods[] = {1, 5, 10, 50, 200, 1000, 3000};
@@ -1524,14 +1672,15 @@ class Soak {
       if (!timer_.inputsSettled()) {
         segmentEnd = std::min(target, now + 200 + period);
       } else {
-        uint64_t next = VirtualTimer::kNever;
-        if (shadow_.state == TimerState::Running) next = shadow_.due;
-        if (shadow_.hold) next = std::min(next, shadow_.holdAt);
+        const uint64_t next = nextDue();
         if (next == VirtualTimer::kNever || next <= now) {
           fastForward = next == VirtualTimer::kNever ? target : 0;
           if (next != VirtualTimer::kNever) segmentEnd = std::min(target, now + kGrace + 2 * period);
         } else {
-          fastForward = next;
+          // Passes before the release are skipped only up to a margin of
+          // several periods plus a random few seconds before it.
+          const uint64_t lead = 5 * period + margin();
+          fastForward = next > now + lead ? next - lead : 0;
           segmentEnd = std::min(target, next + kGrace + 2 * period);
         }
       }
@@ -1545,7 +1694,6 @@ class Soak {
   Shadow shadow_;
   bool inCommand_ = false;
   bool emergencySeen_ = false;
-  uint64_t overdueLockAt_ = 0;  // see LockControls in applyToShadow()
   size_t traceSeen_ = 0;
   uint64_t lastObservedPassAt_ = 0;
   uint32_t currentBoot_ = 0;
