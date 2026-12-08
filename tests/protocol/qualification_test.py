@@ -269,6 +269,13 @@ CI = """jobs:
         run: pip install platformio=={pio} && ./scripts/build_firmware.sh all{env}
 """
 
+PAGES = """jobs:
+  deploy:
+    steps:
+      - uses: actions/setup-python@{sha} # v7
+      - run: ./scripts/release/{run}.sh
+"""
+
 # Version identity files exactly as the repository writes them.
 VERSION_FILES = {
     'platformio.ini': '[opensmarttimer]\nfirmware_version = {v}\n[env:v1]\nlib_deps = example/Lib@{dep}\n',
@@ -305,7 +312,8 @@ class CarryForwardTests(unittest.TestCase):
             'relay/src/ostrelay/server.py': '# relay server\n',
             'relay/tests/test_server.py': '# relay test\n',
             'scripts/release/update_feed.py': '# feed\n',
-            '.github/workflows/pages.yml': 'on: release\n',
+            '.github/workflows/pages.yml': PAGES.format(sha='a' * 40, run='stage'),
+            '.github/workflows/release.yml': PAGES.format(sha='a' * 40, run='sign'),
             '.github/workflows/other.yml': f'steps:\n  - uses: actions/cache@{"c" * 40} # v6\n',
             'docs/README.md': 'docs\n',
             'tests/host/example_test.cpp': '// test\n',
@@ -410,7 +418,7 @@ class CarryForwardTests(unittest.TestCase):
     def test_exempt_changes_carry(self):
         for name in ('docs/README.md', 'tests/host/example_test.cpp', 'tests/host/new_test.cpp', 'tools/preview.py',
                      'relay/tests/test_server.py', 'CONTRIBUTING.md', 'framework/esp32c3/dependencies.lock',
-                     '.github/workflows/release.yml', 'scripts/release/verify_qualification.py',
+                     'scripts/release/verify_qualification.py',
                      'scripts/release/qualification_impact.json'):
             path = self.repo / name
             self.write(name, (path.read_text() if path.exists() else '') + '\n')
@@ -490,6 +498,7 @@ class CarryForwardTests(unittest.TestCase):
             'pages/index.html': ['companion_phone_pwa'] + ota,
             '.github/workflows/pages.yml': ['companion_phone_pwa'] + ota,
             'scripts/release/update_feed.py': ota,
+            '.github/workflows/release.yml': ota,
             'requirements-dev.txt': ota + ['companion_phone_pwa'],
         }
         everything = V2_CARRYABLE + ['companion_phone_pwa']
@@ -513,6 +522,20 @@ class CarryForwardTests(unittest.TestCase):
                 self.commit('change ci')
                 self.assert_blocks('.github/workflows/ci.yml', ['rest_sse', 'relay_qualification'])
                 self.git('reset', '-q', '--hard', 'HEAD~1')
+
+    def test_pages_and_release_workflow_sha_bumps_carry_but_other_edits_block(self):
+        ota = ['signed_http_ota', 'ota_recovery_vendor_rollback', 'signed_bluetooth_ota']
+        for name, run, blocked in (('.github/workflows/pages.yml', 'stage', ota + ['companion_phone_pwa']),
+                                   ('.github/workflows/release.yml', 'sign', ota)):
+            with self.subTest(file=name):
+                self.write(name, PAGES.format(sha='b' * 40, run=run))
+                self.commit('bump action pin')
+                self.assert_carries(blocked)
+                self.write(name, PAGES.format(sha='b' * 40, run=run + '-changed'))
+                self.commit('change the workflow')
+                self.assert_blocks(name, blocked)
+                self.assert_carries(['rest_sse', 'relay_qualification'])
+                self.git('reset', '-q', '--hard', 'HEAD~2')
 
     # Version normalization (M1, M2)
 

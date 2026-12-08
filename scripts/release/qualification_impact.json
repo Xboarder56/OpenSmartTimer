@@ -6,7 +6,7 @@
     "Firmware inputs are all global: a change to any of them can reach any check, so firmware carries are all or nothing.",
     "A carry is judged against this map at the source and at the earlier release, and blocked if either map blocks it; a path is exempt only if every map exempts it.",
     "required_for_stable: checks a stable release needs passed or carried; the others are optional, must still be recorded and may never be failed.",
-    "action_pins: only the commit SHA (and its comment) of a pinned 'uses:' action may change.",
+    "action_pins: in these workflows only the commit SHA (and its comment) of a pinned 'uses:' action may change.",
     "version_files: a difference made only of the anchored version line, matched exactly 'count' times on both sides, is not a change.",
     "verify_qualification.py and this file decide carries but are not inputs, so the verifier never counts them."
   ],
@@ -87,7 +87,8 @@
     },
     {
       "paths": [
-        "scripts/release/*"
+        "scripts/release/*",
+        ".github/workflows/release.yml"
       ],
       "except": [
         "scripts/release/verify_qualification.py",
@@ -121,13 +122,14 @@
     "images/*",
     "examples/*",
     "*.md",
-    ".github/workflows/release.yml",
     ".github/ISSUE_TEMPLATE/*",
     ".github/dependabot.yml",
     "framework/esp32c3/*"
   ],
   "action_pins": [
-    ".github/workflows/ci.yml"
+    ".github/workflows/ci.yml",
+    ".github/workflows/pages.yml",
+    ".github/workflows/release.yml"
   ],
   "version_files": {
     "platformio.ini": {
