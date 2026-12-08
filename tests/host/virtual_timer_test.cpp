@@ -700,6 +700,123 @@ void scenarioDurationLimits() {
 }
 
 // ---------------------------------------------------------------------------
+// 5b. Valid requests to open the lock work: Release of a paused session on
+// every path, and the legacy HTTP routes, which call TimerController
+// directly and so meet its own checks rather than the authority's.
+
+void expectOpenedNow(VirtualTimer& timer, ReleaseReason reason) {
+  CHECK(!engaged(timer));
+  CHECK(lastEdge(timer).atMs == timer.board().now());
+  CHECK(timer.timer().isOpen() && snap(timer).lastReleaseReason == reason);
+}
+
+void scenarioReleasePaused() {
+  VirtualTimer timer;
+  begin(timer, "release of a paused session");
+  timer.boot();
+  for (int path = 0; path < 4; ++path) {
+#if !defined(SMART_TIMER_HARDWARE_V2)
+    if (path == 1 || path == 2) continue;
+#endif
+    static const char* const kNames[] = {"authority", "bluetooth", "relay", "legacy route"};
+    context.scenario = std::string("release of a paused session: ") + kNames[path];
+    timer.run(kSecond);
+    startSession(timer, 10 * kMinute);
+    timer.run(kSecond);
+    expect(timer.command(simple(TimerCommandOp::Pause)), TimerCommandResult::Applied, true);
+    timer.run(kSecond);
+    CHECK(engaged(timer));
+    if (path == 0) {
+      expect(timer.command(simple(TimerCommandOp::Release)), TimerCommandResult::Applied, true);
+    }
+#if defined(SMART_TIMER_HARDWARE_V2)
+    if (path == 1) {
+      expectBle(timer.ble(BleControlOpcode::Release, timer.bootId(),
+                          timer.timer().sessionSequence()),
+                BleControlResultCode::Applied, true);
+    }
+    if (path == 2) {
+      expectRelay(timer.relay(relayRequest(timer, TimerOp::Release)), ResultCode::Applied, true);
+    }
+#endif
+    if (path == 3) {  // /setMagnetLock?t_state=0
+      CHECK(timer.legacy([](TimerController& c, uint32_t now) { return c.stop(false, now); }));
+    }
+    expectOpenedNow(timer, ReleaseReason::User);
+  }
+}
+
+void scenarioLegacyRoutes() {
+  VirtualTimer timer;
+  begin(timer, "legacy routes: close, pause, resume, lock, open");
+  timer.boot();
+  timer.run(kSecond);
+  const auto setRemaining = [](uint32_t ms) {
+    return [ms](TimerController& c, uint32_t now) { return c.setRemaining(ms, now); };
+  };
+  const auto pause = [](TimerController& c, uint32_t now) { return c.pause(now); };
+  const auto resume = [](TimerController& c, uint32_t now) { return c.resume(now); };
+  const auto seal = [](TimerController& c, uint32_t now) { return c.setSealed(true, now); };
+  const auto open = [](TimerController& c, uint32_t now) { return c.stop(false, now); };
+  // /setMagnetLock?t_state=1 on an open timer starts a session.
+  CHECK(timer.legacy(setRemaining(10 * kSecond)));
+  CHECK(engaged(timer) && lastEdge(timer).atMs == timer.board().now());
+  CHECK(timer.legacy(setRemaining(5 * kSecond)));
+  CHECK(snap(timer).remainingMs == 5 * kSecond);
+  CHECK(timer.legacy(pause));
+  timer.run(10 * kSecond);
+  CHECK(engaged(timer));
+  CHECK(timer.legacy(resume));
+  const uint64_t due = timer.board().now() + 5 * kSecond;
+  timer.run(5 * kSecond + 10);
+  CHECK(!engaged(timer) && lastEdge(timer).atMs == due);
+  CHECK(snap(timer).lastReleaseReason == ReleaseReason::Expired);
+
+  context.scenario = "legacy routes: lock, then open refused, expiry releases";
+  CHECK(timer.legacy(setRemaining(10 * kSecond)));
+  CHECK(timer.legacy(seal));
+  CHECK(!timer.legacy(open));
+  CHECK(!timer.legacy(pause));
+  CHECK(!timer.legacy(setRemaining(kHour)));
+  CHECK(engaged(timer));
+  timer.run(10 * kSecond + 10);
+  CHECK(!engaged(timer) && snap(timer).lastReleaseReason == ReleaseReason::Expired);
+
+  // Between the emergency edge and the next loop pass the interrupt has
+  // already opened the lock; no direct call may start, resume or lengthen.
+  for (int state = 0; state < 3; ++state) {
+    context.scenario = state == 0 ? "legacy routes with the emergency input: open timer"
+                     : state == 1 ? "legacy routes with the emergency input: running"
+                                  : "legacy routes with the emergency input: paused";
+    timer.run(kSecond);
+    if (state > 0) CHECK(timer.legacy(setRemaining(10 * kMinute)));
+    if (state == 2) CHECK(timer.legacy(pause));
+    timer.run(10);
+    timer.setEmergency(true);
+    CHECK(!engaged(timer));
+    const uint64_t from = timer.board().now();
+    const uint32_t remainingBefore = snap(timer).remainingMs;
+    CHECK(!timer.legacy(setRemaining(kHour)));
+    CHECK(!timer.legacy(resume));
+    CHECK(!timer.legacy([](TimerController& c, uint32_t now) { return c.adjust(kMinute, now); }));
+    CHECK(!timer.timer().start(kMinute, timer.board().millis()));
+    CHECK(!engaged(timer) && engagementsSince(timer, from) == 0);
+    if (state > 0) {
+      CHECK(snap(timer).remainingMs == remainingBefore);  // nothing lengthened
+    }
+    // Shortening and opening stay allowed.
+    if (state == 1) {
+      CHECK(timer.legacy([](TimerController& c, uint32_t now) { return c.adjust(-kMinute, now); }));
+    }
+    timer.run(100);
+    CHECK(!engaged(timer) && timer.timer().isOpen());
+    if (state > 0) CHECK(snap(timer).lastReleaseReason == ReleaseReason::Emergency);
+    timer.setEmergency(false);
+    timer.run(100);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 6. millis() wraparound.
 
 void scenarioWraparound() {
@@ -1047,6 +1164,8 @@ int main() {
   scenarioRebootMidSession(ResetKind::Watchdog, "loop watchdog mid-session boots released");
 #endif
   scenarioDurationLimits();
+  scenarioReleasePaused();
+  scenarioLegacyRoutes();
   scenarioWraparound();
   scenarioLoopStall();
   scenarioOverdueCommand();

@@ -206,6 +206,14 @@ TimerCommandOutcome VirtualTimer::command(const TimerCommand& command) {
   return outcome;
 }
 
+bool VirtualTimer::legacy(
+    const std::function<bool(TimerController&, uint32_t nowMs)>& call) {
+  const bool result = call(*timer_, board_.millis());
+  afterFirmwareCall();
+  notify("legacy");
+  return result;
+}
+
 #if defined(SMART_TIMER_HARDWARE_V2)
 BleControlExecution VirtualTimer::ble(BleControlOpcode opcode, uint32_t bootId,
                                       uint32_t sessionSequence, int32_t valueA,

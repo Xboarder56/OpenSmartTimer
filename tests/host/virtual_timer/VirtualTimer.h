@@ -104,9 +104,14 @@ class VirtualTimer {
   void setOwnerSettings(OwnerSettings settings);
   OwnerSettings ownerSettings() const { return settings_; }
 
-  // Remote commands at the current time. REST's handlers are not host-built;
-  // they call the same TimerCommandAuthority this does.
+  // Remote commands at the current time through TimerCommandAuthority, as
+  // the REST /api/timer handlers, Bluetooth and the relay use it. WebApi.cpp
+  // is not host-built.
   TimerCommandOutcome command(const TimerCommand& command);
+  // The legacy HTTP routes (/setMagnetLock, /pause, /resume, /setLockMode;
+  // WebApi.cpp:248-284) call TimerController directly with millis(), not
+  // the authority. This makes such a call at the current time.
+  bool legacy(const std::function<bool(TimerController&, uint32_t nowMs)>& call);
 #if defined(SMART_TIMER_HARDWARE_V2)
   BleControlExecution ble(BleControlOpcode opcode, uint32_t bootId,
                           uint32_t sessionSequence, int32_t valueA = 0,
