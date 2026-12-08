@@ -21,16 +21,32 @@ qualification = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qualification)
 
 
+LIVE_RECORD = ROOT / 'docs/qualification' / f'{VERSION}.json'
+EXAMPLE_SOURCE = {'repository': 'example-owner/OpenSmartTimer', 'revision': 'a' * 40}
+
+
 def record():
-    # The record for the configured version doubles as the fixture's shape.
-    value = json.loads((ROOT / 'docs/qualification' / f'{VERSION}.json').read_text())
-    for image in value['artifacts']:
-        for check in image['checks'].values():
-            check['status'] = 'passed'
-        image['checks']['mixed_transport_soak']['duration_seconds'] = 7200
-    value['checks']['companion_phone_pwa']['status'] = 'passed'
-    value['qualification'] = 'hardware-qualified'
-    return value
+    """A complete synthetic record for the configured version.
+
+    Only the shape comes from the live record (models, image names and check
+    names); statuses, summaries, image identity and source are fixed here, so
+    the tests do not depend on what the bench recorded.
+    """
+    live = json.loads(LIVE_RECORD.read_text())
+
+    def passed(names):
+        return {name: {'status': 'passed', 'summary': 'Example result.'} for name in names}
+
+    artifacts = []
+    for index, image in enumerate(live['artifacts']):
+        checks = passed(image['checks'])
+        checks['mixed_transport_soak']['duration_seconds'] = 7200
+        artifacts.append({'hardware_model': image['hardware_model'], 'chip_family': image['chip_family'],
+                          'file': image['file'], 'build_id': f'{index:024x}', 'size_bytes': 1,
+                          'crc32': f'{index:08x}', 'sha256': f'{index:064x}', 'checks': checks})
+    return {'schema': 1, 'firmware_version': VERSION, 'recorded_utc': '2026-01-01T00:00:00Z',
+            'qualification': 'hardware-qualified', 'source': dict(EXAMPLE_SOURCE),
+            'artifacts': artifacts, 'checks': passed(live['checks'])}
 
 
 # The owner's split: these may stay pending in a stable release.
@@ -41,6 +57,15 @@ OPTIONAL = {('ESP8266', 'network_recovery'), ('ESP8266', 'ota_recovery_vendor_ro
 
 
 class QualificationTests(unittest.TestCase):
+    def test_live_record_is_valid(self):
+        # The committed record itself: strict once it claims hardware qualification.
+        # Carries are resolved by the release gate, which has the full history.
+        live = json.loads(LIVE_RECORD.read_text())
+        if live['qualification'] == 'partial':
+            qualification.validate(live, allow_pending=True, resolve_carries=False)
+        else:
+            self.assertEqual(qualification.validate(live, resolve_carries=False), [])
+
     def test_complete_record_is_accepted(self):
         self.assertEqual(qualification.validate(record()), [])
 
@@ -232,7 +257,7 @@ class QualificationTests(unittest.TestCase):
             (directory / 'BUILD.json').write_text(json.dumps(build))
             with self.assertRaisesRegex(ValueError, 'source'):
                 qualification.validate(value, bundle=directory)
-            build['source'] = None
+            build['source'] = value['source']
             build['artifacts'][0]['build_id'] = 'b' * 24
             (directory / 'BUILD.json').write_text(json.dumps(build))
             with self.assertRaisesRegex(ValueError, 'build_id'):
@@ -245,6 +270,7 @@ EARLIER, LATER = '1.0.0-rc.3', '1.0.0'
 def versioned(version, statuses=None):
     """A complete record for `version`; `statuses` maps (chip, check) to a status."""
     value = record()
+    value['source'] = None
     old = value['firmware_version']
     value['firmware_version'] = version
     for image in value['artifacts']:
