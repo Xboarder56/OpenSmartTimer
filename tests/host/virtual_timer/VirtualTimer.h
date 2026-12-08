@@ -129,6 +129,12 @@ class VirtualTimer {
                           uint32_t sessionSequence, int32_t valueA = 0,
                           int32_t valueB = 0, bool authorized = true,
                           uint32_t randomValue = 0);
+  // The next ble() call runs at this millis() value instead of the current
+  // one, as BluetoothApplication did when it passed loop()'s nowMs.
+  void nextBleAt(uint32_t millisValue) {
+    bleNowSet_ = true;
+    bleNow_ = millisValue;
+  }
   opensmarttimer::relay::MutationOutcome relay(
       const opensmarttimer::relay::MutationRequest& request);
   // The relay's boot text, as the partner page would send it.
@@ -185,6 +191,8 @@ class VirtualTimer {
   uint32_t isrFirings_ = 0;
 #if defined(SMART_TIMER_HARDWARE_V2)
   uint16_t bleRequestId_ = 0;
+  bool bleNowSet_ = false;
+  uint32_t bleNow_ = 0;
   uint32_t relayOperation_ = 0;
 #endif
 };

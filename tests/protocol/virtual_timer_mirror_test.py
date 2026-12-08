@@ -150,6 +150,19 @@ class VirtualTimerMirror(unittest.TestCase):
         arm = normalize(block(self.backstop, r'void armAt\(uint32_t releaseAtMs\)'))
         self.assertTrue(BACKSTOP_DELAY in arm, f'DeadlineBackstop::armAt() delay changed; update {UPDATE}')
 
+    def test_bluetooth_commands_use_the_current_time(self):
+        # loop()'s nowMs predates the web loop; a Bluetooth command must run
+        # at the current millis(), as VirtualTimer::ble() does, or settleDue()
+        # cannot see a deadline that passed meanwhile.
+        source = (ROOT / 'src/BluetoothApplication.cpp').read_text(encoding='utf-8')
+        body = normalize(block(source, r'void BluetoothApplication::processControlCommand\('))
+        fresh = body.find('nowMs = millis();')
+        execute = body.find('controlProtocol_.execute( frame, authorized, nowMs,')
+        self.assertTrue(fresh != -1 and execute != -1 and fresh < execute,
+                        'processControlCommand() no longer reads millis() before execute(); '
+                        f'update {UPDATE}')
+        self.assertEqual(body.count('nowMs ='), 1, 'nowMs is reassigned again before use')
+
     def test_harness_uses_the_same_constants(self):
         harness = (ROOT / 'tests/host/virtual_timer/VirtualTimer.h').read_text(encoding='utf-8')
         self.assertIn('kLoopWatchdogMs = 20000;', harness)

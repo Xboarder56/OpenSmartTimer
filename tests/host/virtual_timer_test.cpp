@@ -1030,6 +1030,11 @@ void scenarioOverdueCommand() {
 
   // The legacy /setMagnetLock close route calls setRemaining() directly with
   // millis(); its HTTP handler is not host-built, so call it as it does.
+  context.scenario = "overdue Release through the authority";
+  overdueSession(timer, late);
+  expect(timer.command(simple(TimerCommandOp::Release)), TimerCommandResult::Applied, false);
+  expectReleasedByCommand(timer);
+
   context.scenario = "overdue setRemaining (legacy close route) releases";
   overdueSession(timer, late);
   CHECK(!timer.timer().setRemaining(kMinute, timer.board().millis()));
@@ -1041,6 +1046,38 @@ void scenarioOverdueCommand() {
   expectBle(timer.ble(BleControlOpcode::Adjust, timer.bootId(),
                       timer.timer().sessionSequence(), kMinute),
             BleControlResultCode::InvalidState, false);
+  expectReleasedByCommand(timer);
+
+  // The firmware passes a fresh millis() to Bluetooth commands. With the
+  // loop-top time (before the deadline) settle can still see a backstop that
+  // fired meanwhile: the command must not extend or re-arm the session.
+  for (const BleControlOpcode op : {BleControlOpcode::Adjust, BleControlOpcode::Pause}) {
+    context.scenario = op == BleControlOpcode::Adjust
+        ? "Bluetooth adjust at the stale loop time after the backstop fired"
+        : "Bluetooth pause at the stale loop time after the backstop fired";
+    const uint64_t due = overdueSession(timer, 0);
+    const uint32_t loopTop = timer.board().millis() -
+        static_cast<uint32_t>(timer.board().now() - timer.lastLoopPassAt());
+    timer.stall(kGrace + 50);
+    CHECK(!engaged(timer) && lastEdge(timer).atMs == due + kGrace);  // backstop
+    timer.nextBleAt(loopTop);
+    expectBle(timer.ble(op, timer.bootId(), timer.timer().sessionSequence(),
+                        op == BleControlOpcode::Adjust ? kMinute : 0),
+              BleControlResultCode::InvalidState, false);
+    CHECK(timer.timer().isOpen() && snap(timer).lastReleaseReason == ReleaseReason::Expired);
+    CHECK(!DeadlineBackstop::host.armed && !DeadlineBackstop::fired());
+    timer.run(10 * kMinute, 100);
+    CHECK(!engaged(timer) && engagementsSince(timer, due) == 0);
+  }
+
+  context.scenario = "overdue Release is answered as for an open timer";
+  overdueSession(timer, late);
+  expectBle(timer.ble(BleControlOpcode::Release, timer.bootId(),
+                      timer.timer().sessionSequence()),
+            BleControlResultCode::Applied, false);
+  expectReleasedByCommand(timer);
+  overdueSession(timer, late);
+  expectRelay(timer.relay(relayRequest(timer, TimerOp::Release)), ResultCode::Applied, false);
   expectReleasedByCommand(timer);
 
   context.scenario = "overdue relay adjust from a share link releases";
@@ -1112,6 +1149,36 @@ void scenarioOverdueHoldLimit() {
     CHECK(lastEdge(timer).atMs == timer.board().now());
     CHECK(snap(timer).lastReleaseReason == ReleaseReason::ShareLinkExpired);
     CHECK(!snap(timer).holdLimited);
+    const uint64_t at = timer.board().now();
+    timer.run(2 * kHour, kSecond);
+    CHECK(!engaged(timer) && engagementsSince(timer, at) == 0);
+  }
+
+  // The owner's Extend (RelayRuntime::loop) moves the limit of a session a
+  // link holds. Arriving after that limit, before or after the backstop
+  // fired, it must release instead of replacing the limit.
+  for (const bool fired : {false, true}) {
+    VirtualTimer timer;
+    begin(timer, fired ? "owner Extend after the backstop fired at the link limit"
+                       : "owner Extend after the link limit, before the loop");
+    timer.boot();
+    timer.run(kSecond);
+    startSession(timer, 10 * kMinute);
+    expectRelay(timer.relay(linkRequest(timer, TimerOp::Pause, 0, 5 * kSecond)),
+                ResultCode::Applied, true);
+    const uint64_t limitAt = timer.board().now() + 5 * kSecond;
+    timer.run(4 * kSecond);
+    timer.stall(limitAt + (fired ? kGrace + 50 : kGrace / 2) - timer.board().now());
+    CHECK(engaged(timer) == !fired);
+    const uint8_t events = timer.timer().eventCount();
+    CHECK(!timer.legacy([](TimerController& c, uint32_t now) {
+      return c.snapshot(now).holdLimited && c.limitHoldUntil(now + kHour, now);
+    }));
+    CHECK(!engaged(timer) && timer.timer().isOpen());
+    CHECK(lastEdge(timer).atMs == (fired ? limitAt + kGrace : timer.board().now()));
+    CHECK(snap(timer).lastReleaseReason == ReleaseReason::ShareLinkExpired);
+    CHECK(timer.timer().eventCount() == events + 1);
+    CHECK(!snap(timer).holdLimited && !DeadlineBackstop::host.armed);
     const uint64_t at = timer.board().now();
     timer.run(2 * kHour, kSecond);
     CHECK(!engaged(timer) && engagementsSince(timer, at) == 0);

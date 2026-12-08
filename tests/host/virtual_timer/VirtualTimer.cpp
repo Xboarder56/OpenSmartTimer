@@ -234,8 +234,11 @@ BleControlExecution VirtualTimer::ble(BleControlOpcode opcode, uint32_t bootId,
   put32(8, sessionSequence);
   put32(12, static_cast<uint32_t>(valueA));
   put32(16, static_cast<uint32_t>(valueB));
-  const BleControlExecution execution =
-      ble_->execute(frame, authorized, board_.millis(), randomValue);
+  // BluetoothApplication::processControlCommand() reads millis() just
+  // before execute (the mirror test checks it).
+  const uint32_t nowMs = bleNowSet_ ? bleNow_ : board_.millis();
+  bleNowSet_ = false;
+  const BleControlExecution execution = ble_->execute(frame, authorized, nowMs, randomValue);
   afterFirmwareCall();
   notify("ble");
   return execution;
