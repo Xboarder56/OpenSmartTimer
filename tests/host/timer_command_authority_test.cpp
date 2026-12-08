@@ -402,7 +402,7 @@ int main() {
                                     TimerCommandOp::LockControls}) {
       expect(overdue.execute(command(TimerCommandOp::Start, 600000), 10000),
              TimerCommandResult::Applied, true);
-      overdueTimer.limitHoldUntil(15000);  // as TimerAuthorityControl does
+      assert(overdueTimer.limitHoldUntil(15000, 10000));  // as TimerAuthorityControl does
       TimerCommand linkB = command(op, op == TimerCommandOp::Adjust ? 1000 : 0);
       linkB.maxHoldMs = 3600000;
       expect(overdue.execute(linkB, 15100), TimerCommandResult::InvalidState);

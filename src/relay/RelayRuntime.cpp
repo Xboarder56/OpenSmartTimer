@@ -821,8 +821,10 @@ void RelayRuntime::loop(bool network_up, bool mutations_allowed, bool bluetooth_
     if (!impl.core) return;  // never started this boot: no further cost
     // An owner Extend moves the fail-open deadline of a session the link
     // holds (only a session already limited by a link; never adds a limit).
+    // The link itself is extended either way. If the old limit has already
+    // passed, limitHoldUntil() releases the session instead of moving it.
     if (const uint32_t until = impl.pending_hold_limit.exchange(0)) {
-        if (impl.timer.snapshot(now).holdLimited) impl.timer.limitHoldUntil(until);
+        if (impl.timer.snapshot(now).holdLimited) impl.timer.limitHoldUntil(until, now);
     }
     // The physical emergency input cancels remote sharing: the link ends and
     // the relay turns off until the owner enables it again, so a partner

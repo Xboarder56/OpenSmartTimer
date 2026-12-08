@@ -102,8 +102,14 @@ class TimerController {
   // A share link that starts, extends, pauses or seals the current session
   // limits how long it may stay locked: at untilMs the timer opens by itself,
   // like expiry, even if paused or sealed. Several links keep the latest
-  // limit; a new session or any release clears it.
-  void limitHoldUntil(uint32_t untilMs);
+  // limit; a new session or any release clears it. Settles first (see
+  // settleDue); false when there is no session left to limit.
+  bool limitHoldUntil(uint32_t untilMs, uint32_t nowMs);
+  // Release whatever tick() would release at nowMs (an expired deadline or
+  // hold limit, or a backstop that already opened the lock), recorded with
+  // no app or share-link source. Every command does this first. True when
+  // it released the session.
+  bool settleDue(uint32_t nowMs);
 
   TimerSnapshot snapshot(uint32_t nowMs) const;
   bool isOpen() const { return state_ == TimerState::Open; }
@@ -130,10 +136,6 @@ class TimerController {
   bool holdLimitFirst() const;
   // Arm the deadline backstop for the next timed release, or cancel it.
   void armBackstop();
-  // Before every command: release whatever tick() would release at nowMs (an
-  // expired deadline or hold limit, or a backstop that already opened the
-  // lock). True when that released the session.
-  bool settleDue(uint32_t nowMs);
 
   TimerState state_ = TimerState::Open;
   uint32_t deadlineMs_ = 0;

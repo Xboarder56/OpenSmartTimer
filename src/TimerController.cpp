@@ -55,9 +55,20 @@ bool TimerController::holdLimitFirst() const {
 bool TimerController::settleDue(uint32_t nowMs) {
   // A command can arrive after a deadline or hold limit but before the loop's
   // tick() (a slow handler, or V2's backstop grace). That session has expired:
-  // no command may extend, lock or re-arm it.
+  // no command may extend, lock or re-arm it. The release is not the
+  // command's doing, so it carries no app or share-link source.
   const bool active = state_ != TimerState::Open;
+#if defined(SMART_TIMER_HARDWARE_V2)
+  const uint32_t appId = bluetoothEventAppId_;
+  const bool shareLink = shareLinkEvent_;
+  bluetoothEventAppId_ = 0;
+  shareLinkEvent_ = false;
+#endif
   tick(nowMs);
+#if defined(SMART_TIMER_HARDWARE_V2)
+  bluetoothEventAppId_ = appId;
+  shareLinkEvent_ = shareLink;
+#endif
   return active && state_ == TimerState::Open;
 }
 
@@ -70,13 +81,15 @@ void TimerController::armBackstop() {
   DeadlineBackstop::armAt(holdLimitFirst() ? holdLimitMs_ : deadlineMs_);
 }
 
-void TimerController::limitHoldUntil(uint32_t untilMs) {
-  if (state_ == TimerState::Open) return;
+bool TimerController::limitHoldUntil(uint32_t untilMs, uint32_t nowMs) {
+  // A limit that has already passed releases here, not after it is replaced.
+  if (settleDue(nowMs) || state_ == TimerState::Open) return false;
   if (!holdLimited_ || static_cast<int32_t>(untilMs - holdLimitMs_) > 0) {
     holdLimitMs_ = untilMs;
   }
   holdLimited_ = true;
   armBackstop();
+  return true;
 }
 
 void TimerController::setEmergencyInputActive(bool active, uint32_t nowMs) {

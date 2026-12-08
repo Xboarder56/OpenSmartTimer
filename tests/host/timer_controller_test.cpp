@@ -343,11 +343,11 @@ int main() {
     // and every release clear it; an open timer ignores it.
     TimerController linked;
     linked.begin();
-    linked.limitHoldUntil(5000);
+    assert(!linked.limitHoldUntil(5000, 1000));
     assert(!linked.snapshot(1000).holdLimited);
     assert(linked.start(60000, 1000));
-    linked.limitHoldUntil(11000);
-    linked.limitHoldUntil(6000);
+    assert(linked.limitHoldUntil(11000, 1000));
+    assert(linked.limitHoldUntil(6000, 1000));
     TimerSnapshot limited = linked.snapshot(1000);
     assert(limited.holdLimited && limited.holdLimitRemainingMs == 10000);
     assert(linked.pause(2000));
@@ -361,7 +361,7 @@ int main() {
     assert(std::string(TimerController::releaseReasonName(ReleaseReason::ShareLinkExpired)) ==
            "share_link_expired");
     assert(linked.start(60000, 20000));
-    linked.limitHoldUntil(25000);
+    assert(linked.limitHoldUntil(25000, 20000));
     assert(linked.setSealed(true, 21000));
     assert(!linked.stop(false, 22000));  // software release still refused
     linked.tick(25000);
@@ -414,6 +414,15 @@ int main() {
     assert(overdue.setSealed(true, 40100));
     assert(!overdue.adjust(60000, 42000));
     expectOverdueRelease(overdue, 42000);
+    assert(overdue.start(1000, 43000));
+    assert(overdue.setSealed(true, 43100));
+    assert(overdue.stop(false, 44500));  // sealed, but already expired
+    expectOverdueRelease(overdue, 44500);
+    assert(overdue.start(1000, 45000));
+    pinValues[Hardware::kEmergencyPin] = Hardware::kInputActiveHigh ? HIGH : LOW;
+    assert(!overdue.adjust(-100, 46500));  // input raw, loop has not run
+    expectOverdueRelease(overdue, 46500);
+    pinValues[Hardware::kEmergencyPin] = Hardware::kInputActiveHigh ? LOW : HIGH;
 
     // Across the uint32 millis() wrap.
     assert(overdue.start(1000, 0xFFFFFF00u));
@@ -432,20 +441,30 @@ int main() {
     // An expired share-link hold limit is settled the same way before any
     // command: a second link's command cannot replace it with a later one.
     assert(overdue.start(600000, 70000));
-    overdue.limitHoldUntil(75000);
+    assert(overdue.limitHoldUntil(75000, 70000));
     assert(!overdue.pause(75100));
     assert(overdue.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
     assert(overdue.snapshot(75100).lastReleaseReason == ReleaseReason::ShareLinkExpired);
-    overdue.limitHoldUntil(75100 + 3600000);  // a no-op once open
+    assert(!overdue.limitHoldUntil(75100 + 3600000, 75100));  // open: no-op
     assert(!overdue.snapshot(75100).holdLimited);
+    // An owner Extend (RelayRuntime) after link A's limit passed releases
+    // instead of replacing that limit.
+    assert(overdue.start(600000, 76000));
+    assert(overdue.limitHoldUntil(77000, 76000));
+    assert(!overdue.limitHoldUntil(77100 + 3600000, 77100));
+    assert(overdue.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+    assert(!overdue.snapshot(77100).holdLimited);
+    assert(overdue.snapshot(77100).lastReleaseReason == ReleaseReason::ShareLinkExpired);
+    overdue.tick(77100 + 600000);
+    assert(overdue.isOpen());
     assert(overdue.start(600000, 80000));
-    overdue.limitHoldUntil(85000);
+    assert(overdue.limitHoldUntil(85000, 80000));
     assert(overdue.pause(81000));
     assert(!overdue.resume(85000));  // paused, at the limit
     assert(overdue.isOpen() &&
            overdue.snapshot(85000).lastReleaseReason == ReleaseReason::ShareLinkExpired);
     assert(overdue.start(600000, 90000));
-    overdue.limitHoldUntil(95000);
+    assert(overdue.limitHoldUntil(95000, 90000));
     for (const int phase : {0, 1, 2}) {
       const uint32_t at = 95000 + 10 * static_cast<uint32_t>(phase);
       if (phase == 0) assert(!overdue.adjust(60000, at));
@@ -455,7 +474,7 @@ int main() {
       assert(overdue.snapshot(at).lastReleaseReason == ReleaseReason::ShareLinkExpired);
       if (phase < 2) {
         assert(overdue.start(600000, at + 1));
-        overdue.limitHoldUntil(at + 10);
+        assert(overdue.limitHoldUntil(at + 10, at + 1));
       }
     }
 
@@ -488,7 +507,7 @@ int main() {
     assert(backstop.armed && backstop.releaseAtMs == 13000);
     assert(guarded.pause(4000));
     assert(!backstop.armed);  // a paused session has no deadline
-    guarded.limitHoldUntil(50000);
+    assert(guarded.limitHoldUntil(50000, 4000));
     assert(backstop.armed && backstop.releaseAtMs == 50000);  // but a hold limit
     assert(guarded.resume(5000));
     assert(backstop.armed && backstop.releaseAtMs == 14000);  // own deadline first
@@ -513,12 +532,42 @@ int main() {
 
     // When the share link's limit came first, that is the recorded reason.
     assert(guarded.start(60000, 90000));
-    guarded.limitHoldUntil(95000);
+    assert(guarded.limitHoldUntil(95000, 90000));
     assert(backstop.releaseAtMs == 95000);
     backstop.fired = true;
     assert(!guarded.pause(95100));
     assert(guarded.isOpen());
     assert(guarded.snapshot(95100).lastReleaseReason == ReleaseReason::ShareLinkExpired);
+
+    // An owner Extend after the backstop fired records that release; arming
+    // again would clear the fired flag and lose it.
+    assert(guarded.start(60000, 96000));
+    assert(guarded.limitHoldUntil(97000, 96000));
+    backstop.fired = true;
+    pinValues[Hardware::kLockPinA] = LOW;  // the esp_timer task's register write
+    const uint8_t eventsBefore = guarded.eventCount();
+    assert(!guarded.limitHoldUntil(97300 + 3600000, 97300));
+    assert(guarded.isOpen() && !backstop.armed && !backstop.fired);
+    assert(guarded.eventCount() == eventsBefore + 1);
+    assert(guarded.eventAt(guarded.eventCount() - 1).type == TimerEventType::ShareLinkExpired);
+    assert(guarded.snapshot(97300).lastReleaseReason == ReleaseReason::ShareLinkExpired);
+
+    // A release that was due before a command is not that command's: it
+    // records no app or share-link source; the command keeps its own.
+    assert(guarded.start(1000, 98000));
+    guarded.setShareLinkEventSource(true);
+    guarded.setBluetoothEventAppId(7);
+    assert(!guarded.adjust(60000, 99500));
+    const TimerEvent expired = guarded.eventAt(guarded.eventCount() - 1);
+    assert(expired.type == TimerEventType::Expired);
+    assert(!expired.viaShareLink && expired.bluetoothAppId == 0);
+    assert(guarded.start(1000, 99600));
+    const TimerEvent started = guarded.eventAt(guarded.eventCount() - 1);
+    assert(started.type == TimerEventType::Started);
+    assert(started.viaShareLink && started.bluetoothAppId == 7);
+    guarded.setShareLinkEventSource(false);
+    guarded.setBluetoothEventAppId(0);
+    assert(guarded.stop(false, 99700));
 
     // A sealed session still opens by the backstop; Unlock now stays refused.
     assert(guarded.start(60000, 100000));

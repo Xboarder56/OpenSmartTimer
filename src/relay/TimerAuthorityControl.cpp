@@ -129,7 +129,8 @@ MutationOutcome TimerAuthorityControl::apply(const MutationRequest& req) {
             || (command.op == TimerCommandOp::Adjust && command.valueA > 0);
         // Only a command that changed the session holds it; a repeated Pause
         // or Lock from another link must not move an earlier deadline.
-        if (req.token_expires_ms && holds && outcome.changed) timer_.limitHoldUntil(req.token_expires_ms);
+        if (req.token_expires_ms && holds && outcome.changed)
+            timer_.limitHoldUntil(req.token_expires_ms, now);
         ledger_.remember(req.op_id, command.op, command.valueA, command.valueB);
         if (command.op == TimerCommandOp::Identify && outcome.changed && identify_handler_)
             identify_handler_(identify_context_);
