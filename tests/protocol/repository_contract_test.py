@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Public repository, workflow and version contracts; no network or hardware."""
 import configparser
+import hashlib
+import json
 from pathlib import Path
 import re
 import tomllib
@@ -66,6 +68,15 @@ class RepositoryContract(unittest.TestCase):
             self.assertIn(f'image: {image}:{expected}\n', (ROOT / compose).read_text(), compose)
         self.assertIn('__protocol__ = "ost-relay/1"', init)
         self.assertIn('ost-ble/1', (ROOT / 'docs/BLUETOOTH.md').read_text())
+
+    def test_framework_input_lock_is_the_locked_dependency_lock(self):
+        # The ESP component manager uses the committed lock only when its
+        # manifest_hash matches the builder's manifests; otherwise it silently
+        # re-solves against the live registry, so a newly published component
+        # changes the framework. The input must be the lock the build emits.
+        lock = json.loads((ROOT / 'framework/esp32c3/lock.json').read_text())
+        actual = hashlib.sha256((ROOT / 'framework/esp32c3/dependencies.lock').read_bytes()).hexdigest()
+        self.assertEqual(actual, lock['dependencies_lock_sha256'])
 
     def test_maintained_docs_do_not_link_private_or_archived_material(self):
         roots = [ROOT / 'docs', ROOT / 'relay', ROOT / 'scripts', ROOT / 'tests', ROOT / 'bluetooth-app', ROOT / 'framework']
