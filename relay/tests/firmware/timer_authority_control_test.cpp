@@ -197,6 +197,40 @@ int main() {
         assert(pinValues[Hardware::kLockPinA] == LOW);
     }
 
+    // A link's limit passes before the loop runs; another link's Adjust then
+    // finds the session released (the limit is not replaced), and the
+    // release is recorded without the second link as its source.
+    {
+        const uint32_t now = clock.uptime_ms();
+        auto linkA = [now](MutationRequest r) {
+            r.token_expires_ms = now + 3000;
+            r.command_expires_ms = now + 1000;
+            r.authorized_at_ms = now;
+            return r;
+        };
+        expect(control.apply(linkA(request(TimerOp::Start, "E1", "aabbccdd", "", 2000))),
+               ResultCode::Applied, true);
+        char session[24];
+        std::snprintf(session, sizeof(session), "aabbccdd-%lu",
+                      static_cast<unsigned long>(timer.sessionSequence()));
+        expect(control.apply(linkA(request(TimerOp::Pause, "E1p", "aabbccdd", session))),
+               ResultCode::Applied, true);  // paused: only A's 3 s limit is left
+        clock.set(now + 3100);
+        MutationRequest other = request(TimerOp::Adjust, "E2", "aabbccdd", session, 60000);
+        other.token_expires_ms = now + 3600000;
+        other.command_expires_ms = now + 10000;
+        other.authorized_at_ms = now + 3000;
+        expect(control.apply(other), ResultCode::InvalidState);
+        assert(timer.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+        assert(!timer.snapshot(now + 3100).holdLimited);
+        assert(timer.snapshot(now + 3100).lastReleaseReason == ReleaseReason::ShareLinkExpired);
+        const TimerEvent released = timer.eventAt(timer.eventCount() - 1);
+        assert(released.type == TimerEventType::ShareLinkExpired && !released.viaShareLink);
+        // The owner's Extend arriving now (RelayRuntime) changes nothing.
+        assert(!timer.limitHoldUntil(now + 7200000, now + 3200));
+        assert(timer.isOpen());
+    }
+
     // A new boot forgets remembered IDs and rejects old-boot commands.
     control.begin(0x01020304);
     expect(control.apply(start), ResultCode::StaleBoot);

@@ -52,8 +52,24 @@ bool TimerController::holdLimitFirst() const {
           static_cast<int32_t>(holdLimitMs_ - deadlineMs_) < 0);
 }
 
-void TimerController::settleBackstop(uint32_t nowMs) {
-  if (DeadlineBackstop::fired()) tick(nowMs);
+bool TimerController::settleDue(uint32_t nowMs) {
+  // A command can arrive after a deadline or hold limit but before the loop's
+  // tick() (a slow handler, or V2's backstop grace). That session has expired:
+  // no command may extend, lock or re-arm it. The release is not the
+  // command's doing, so it carries no app or share-link source.
+  const bool active = state_ != TimerState::Open;
+#if defined(SMART_TIMER_HARDWARE_V2)
+  const uint32_t appId = bluetoothEventAppId_;
+  const bool shareLink = shareLinkEvent_;
+  bluetoothEventAppId_ = 0;
+  shareLinkEvent_ = false;
+#endif
+  tick(nowMs);
+#if defined(SMART_TIMER_HARDWARE_V2)
+  bluetoothEventAppId_ = appId;
+  shareLinkEvent_ = shareLink;
+#endif
+  return active && state_ == TimerState::Open;
 }
 
 void TimerController::armBackstop() {
@@ -65,13 +81,15 @@ void TimerController::armBackstop() {
   DeadlineBackstop::armAt(holdLimitFirst() ? holdLimitMs_ : deadlineMs_);
 }
 
-void TimerController::limitHoldUntil(uint32_t untilMs) {
-  if (state_ == TimerState::Open) return;
+bool TimerController::limitHoldUntil(uint32_t untilMs, uint32_t nowMs) {
+  // A limit that has already passed releases here, not after it is replaced.
+  if (settleDue(nowMs) || state_ == TimerState::Open) return false;
   if (!holdLimited_ || static_cast<int32_t>(untilMs - holdLimitMs_) > 0) {
     holdLimitMs_ = untilMs;
   }
   holdLimited_ = true;
   armBackstop();
+  return true;
 }
 
 void TimerController::setEmergencyInputActive(bool active, uint32_t nowMs) {
@@ -97,7 +115,7 @@ bool TimerController::emergencyInputActive() const {
 }
 
 bool TimerController::start(uint32_t durationMs, uint32_t nowMs) {
-  if (state_ != TimerState::Open || durationMs == 0 ||
+  if (settleDue(nowMs) || state_ != TimerState::Open || durationMs == 0 ||
       durationMs > Hardware::kMaximumDurationMs || emergencyInputActive()) {
     return false;
   }
@@ -127,7 +145,9 @@ bool TimerController::start(uint32_t durationMs, uint32_t nowMs) {
 }
 
 bool TimerController::setRemaining(uint32_t durationMs, uint32_t nowMs) {
-  settleBackstop(nowMs);
+  if (settleDue(nowMs)) {
+    return false;  // not restarted below as if it had been open
+  }
   if (durationMs == 0 || durationMs > Hardware::kMaximumDurationMs || sealed_ ||
       emergencyInputActive()) {
     return false;
@@ -148,7 +168,7 @@ bool TimerController::setRemaining(uint32_t durationMs, uint32_t nowMs) {
 }
 
 bool TimerController::stop(bool physicalEmergency, uint32_t nowMs) {
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (state_ == TimerState::Open) {
     return true;
   }
@@ -163,7 +183,7 @@ bool TimerController::stop(bool physicalEmergency, uint32_t nowMs) {
 bool TimerController::pause(uint32_t nowMs) {
   // The owner's switches are enforced here too, so legacy routes that call
   // the controller directly cannot bypass them.
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (state_ != TimerState::Running || sealed_ || !pauseAllowed_) {
     return false;
   }
@@ -180,7 +200,7 @@ bool TimerController::pause(uint32_t nowMs) {
 }
 
 bool TimerController::resume(uint32_t nowMs) {
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (state_ != TimerState::Paused || sealed_ || pausedRemainingMs_ == 0 ||
       emergencyInputActive()) {
     return false;
@@ -195,7 +215,7 @@ bool TimerController::resume(uint32_t nowMs) {
 }
 
 bool TimerController::adjust(int32_t deltaMs, uint32_t nowMs) {
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (state_ == TimerState::Open || sealed_) {
     return false;
   }
@@ -235,7 +255,7 @@ bool TimerController::adjust(int32_t deltaMs, uint32_t nowMs) {
 bool TimerController::setSealed(bool sealed, uint32_t nowMs) {
   // Sealing is intentionally one-way for the current session. Expiry or the
   // physical emergency release clears it as part of release().
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (!sealed || state_ != TimerState::Running || sealed_ || !sealAllowed_) {
     return false;
   }

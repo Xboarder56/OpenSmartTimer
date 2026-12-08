@@ -461,9 +461,15 @@ The timer checks a command in the same order as the local HTTP API: an unknown
 opcode, then values (`invalid_frame` or `invalid_duration`), boot, session, an
 accepted no-op when the requested state is already true, `controls_locked`,
 `invalid_state`, `emergency_input_active` and finally
-`maximum_duration_reached`. For example, Resume on a running timer is
-`applied` with `changed=0` even after controls are locked, and Start on an
-active timer is `invalid_state` even while the emergency input is asserted.
+`maximum_duration_reached`. For example, Resume on a running timer that is
+not yet due is `applied` with `changed=0` even after controls are locked, and
+Start on an active timer is `invalid_state` even while the emergency input is
+asserted.
+
+A session whose deadline or share-link limit has passed is released first.
+After the boot and session checks, Release is then `applied` with
+`changed=0`, and every other opcode is `invalid_state`, including what would
+otherwise be a no-op or `control_disabled`.
 
 Subscribe before writing. Correlate request ID, opcode, boot, applicable session,
 and plausible resulting state before claiming success. A stale-boot or

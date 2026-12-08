@@ -350,6 +350,115 @@ int main() {
            TimerCommandResult::ControlsLocked);
   }
 
+  {
+    // A session whose deadline passed before the loop's tick() ran has
+    // expired. Adjust either way releases it with reason Expired instead of
+    // extending it, and reports invalid_state like Pause does: the command
+    // was not applied (the released lock shows in the resulting state).
+    TimerController overdueTimer;
+    overdueTimer.begin();
+    TimerCommandAuthority overdue(overdueTimer);
+    overdue.begin(kBootId);
+    for (const int32_t delta : {60000, -500}) {
+      expect(overdue.execute(command(TimerCommandOp::Start, 1000), 1000),
+             TimerCommandResult::Applied, true);
+      expect(overdue.execute(command(TimerCommandOp::Adjust, delta), 2500),
+             TimerCommandResult::InvalidState);
+      assert(overdueTimer.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+      assert(overdueTimer.snapshot(2500).lastReleaseReason ==
+             ReleaseReason::Expired);
+    }
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 3000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Pause), 4000),
+           TimerCommandResult::InvalidState);
+    assert(overdueTimer.isOpen() &&
+           overdueTimer.snapshot(4000).lastReleaseReason == ReleaseReason::Expired);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 4000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::LockControls), 4500),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 6000),
+           TimerCommandResult::InvalidState);  // still running: locked, overdue
+    overdueTimer.tick(6000);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 6000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::LockControls), 7000),
+           TimerCommandResult::InvalidState);
+    assert(overdueTimer.isOpen() && !overdueTimer.snapshot(7000).sealed &&
+           overdueTimer.snapshot(7000).lastReleaseReason == ReleaseReason::Expired);
+    // Release finds it expired: the authority settles first, so this is the
+    // answer for an open timer (applied, unchanged); reason Expired.
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 8000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Release), 9500),
+           TimerCommandResult::Applied, false);
+    assert(overdueTimer.isOpen() &&
+           overdueTimer.snapshot(9500).lastReleaseReason == ReleaseReason::Expired);
+
+    // Two share links: link A's 5 s limit has passed when link B (1 h) sends
+    // Pause or Adjust before the loop ran. A's limit releases the session;
+    // B's command is not applied and cannot carry a later limit.
+    for (const TimerCommandOp op : {TimerCommandOp::Pause, TimerCommandOp::Adjust,
+                                    TimerCommandOp::LockControls}) {
+      expect(overdue.execute(command(TimerCommandOp::Start, 600000), 10000),
+             TimerCommandResult::Applied, true);
+      assert(overdueTimer.limitHoldUntil(15000, 10000));  // as TimerAuthorityControl does
+      TimerCommand linkB = command(op, op == TimerCommandOp::Adjust ? 1000 : 0);
+      linkB.maxHoldMs = 3600000;
+      expect(overdue.execute(linkB, 15100), TimerCommandResult::InvalidState);
+      assert(overdueTimer.isOpen() && !overdueTimer.snapshot(15100).holdLimited);
+      assert(overdueTimer.snapshot(15100).lastReleaseReason ==
+             ReleaseReason::ShareLinkExpired);
+    }
+
+    // The authority settles before its own rules, so a locked session that
+    // has expired is released, not refused as locked.
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 20000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::LockControls), 20000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Adjust, 60000), 22000),
+           TimerCommandResult::InvalidState);
+    assert(overdueTimer.isOpen() && pinValues[Hardware::kLockPinA] == LOW &&
+           overdueTimer.snapshot(22000).lastReleaseReason == ReleaseReason::Expired);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 23000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::LockControls), 23000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Release), 24500),
+           TimerCommandResult::Applied, false);  // sealed, but expired
+    assert(overdueTimer.isOpen() && pinValues[Hardware::kLockPinA] == LOW &&
+           overdueTimer.snapshot(24500).lastReleaseReason == ReleaseReason::Expired);
+    // Start on an expired session does not begin a new one in the same call.
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 25000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 26500),
+           TimerCommandResult::InvalidState);
+    assert(overdueTimer.isOpen() &&
+           overdueTimer.snapshot(26500).lastReleaseReason == ReleaseReason::Expired);
+
+    // An expired share-link hold limit: Pause, Resume and LockControls are
+    // InvalidState, the session is released with reason ShareLinkExpired.
+    for (const TimerCommandOp op : {TimerCommandOp::Pause, TimerCommandOp::Resume,
+                                    TimerCommandOp::LockControls}) {
+      expect(overdue.execute(command(TimerCommandOp::Start, 600000), 30000),
+             TimerCommandResult::Applied, true);
+      if (op == TimerCommandOp::Resume) {
+        expect(overdue.execute(command(TimerCommandOp::Pause), 30000),
+               TimerCommandResult::Applied, true);
+      }
+      assert(overdueTimer.limitHoldUntil(31000, 30000));
+      expect(overdue.execute(command(op), 31100), TimerCommandResult::InvalidState);
+      assert(overdueTimer.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+      assert(!overdueTimer.snapshot(31100).holdLimited && !overdueTimer.snapshot(31100).sealed);
+      assert(overdueTimer.snapshot(31100).lastReleaseReason ==
+             ReleaseReason::ShareLinkExpired);
+      overdueTimer.tick(31100 + 600000);
+      assert(overdueTimer.isOpen());
+    }
+  }
+
   std::cout << "Timer command authority rule-order and ledger tests passed\n";
   return 0;
 }
