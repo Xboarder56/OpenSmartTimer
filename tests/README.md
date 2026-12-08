@@ -133,10 +133,9 @@ The harness therefore copies these parts of them:
   namespace aliases of `Hardware` are refused. Every other kind of pin access
   is refused too, reads included, whether or not it touches a lock pin:
   `volatile`, raw-address pointer casts, `digitalWrite`, `analogWrite`, LEDC,
-  `pinMode`, any
-  `gpio_*()` call, and register macros and names. The exception is
-  `digitalRead`, which the input debounce uses. This is a textual scan, not
-  proof.
+  `pinMode`, any `gpio_*()` call, and register macros and names. The
+  exception is `digitalRead`, which the input debounce uses. This is a
+  textual scan, not proof.
 
 For the backstop, the arm and cancel calls are the real controller's. The
 esp_timer that fires them is a model, tied to the firmware only by that
