@@ -17,11 +17,13 @@ python3 "$repo_root/scripts/release/package_firmware.py"
 python3 "$repo_root/scripts/release/package_source_materials.py"
 # A prerelease may ship partially qualified, but its record must name these
 # exact images, its physical emergency check must have passed and nothing may
-# have failed. A stable release needs every check passed.
+# have failed. A stable release needs every check passed. The local bundle
+# names no source, so compare its bytes with the recorded images, as the
+# release workflow does with the CI images.
 version="$(sed -n 's/^firmware_version *= *//p' "$repo_root/platformio.ini")"
 if [[ "$version" == *-* ]]; then
-  python3 "$repo_root/scripts/release/verify_qualification.py" --allow-pending --release-candidate --bundle "$repo_root/dist/firmware"
+  python3 "$repo_root/scripts/release/verify_qualification.py" --allow-pending --release-candidate --images "$repo_root/dist/firmware"
 else
-  python3 "$repo_root/scripts/release/verify_qualification.py" --bundle "$repo_root/dist/firmware"
+  python3 "$repo_root/scripts/release/verify_qualification.py" --images "$repo_root/dist/firmware"
 fi
 echo "Full dual-target release check passed."
