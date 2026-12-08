@@ -593,6 +593,15 @@ class CarryForwardTests(unittest.TestCase):
         self.commit('duplicated at the source')
         self.assert_blocks('relay/src/ostrelay/__init__.py', ['relay_qualification'])
 
+    def test_version_line_must_be_a_whole_line(self):
+        # The same text before the version on both sides is still not the line the map names.
+        self.write('relay/src/ostrelay/__init__.py', f'    __version__ = "{EARLIER}"\n')
+        self.commit('indented at the earlier release')
+        self.git('tag', '-f', f'v{EARLIER}')
+        self.write('relay/src/ostrelay/__init__.py', f'    __version__ = "{LATER}"\n')
+        self.commit('indented at the source')
+        self.assert_blocks('relay/src/ostrelay/__init__.py', ['relay_qualification'])
+
     def test_version_text_in_the_map_is_literal(self):
         # Review V1: a regular expression in the map is matched as text, not as a pattern.
         self.write_versions('1.0.1')
@@ -733,6 +742,22 @@ class CarryForwardTests(unittest.TestCase):
         self.write('docs/README.md', 'other\n')
         self.commit('other')
         self.git('merge', '-q', '--no-ff', '-m', 'merge', 'bench')
+        self.assert_failure_blocks()
+
+    def test_failure_introduced_by_a_merge_blocks(self):
+        # Neither parent has the failure; only the merge commit's own content does.
+        self.write(f'docs/qualification/{LATER}.json', json.dumps(versioned(LATER)))
+        self.commit('1.0.0 record')
+        self.git('checkout', '-q', '-b', 'bench')
+        self.write('docs/README.md', 'bench\n')
+        self.commit('bench notes')
+        self.git('checkout', '-q', 'main')
+        self.write('tools/preview.py', '# other\n')
+        self.commit('other')
+        self.git('merge', '-q', '--no-ff', '--no-commit', 'bench')
+        self.write(f'docs/qualification/{LATER}.json',
+                   json.dumps(versioned(LATER, {('ESP32-C3', 'relay_qualification'): 'failed'})))
+        self.commit('merge')
         self.assert_failure_blocks()
 
     def test_record_without_source_is_refused_after_rc3(self):

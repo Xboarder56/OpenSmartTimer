@@ -282,14 +282,13 @@ class CarryContext:
             before, after = normalized
         return before == after
 
-    def failed_since(self, tag, earlier):
+    def failed_since(self, earlier, tag):
         """(label, name) pairs marked failed in any record for `earlier` or later written after `tag`.
 
         Every commit reachable from the source that touched docs/qualification/
         counts, side branches included; history rewritten away cannot be seen.
         """
-        key = (tag, earlier)
-        if key not in self.failed:
+        if earlier not in self.failed:
             failed = set()
             commits = set()
             for revision in self.revisions:
@@ -313,8 +312,8 @@ class CarryContext:
                             f'{path} at {commit} does not name its version; cannot check for failed results')
                     if version_key(version) >= version_key(earlier):
                         failed |= {check for check, status in record_checks(value).items() if status == 'failed'}
-            self.failed[key] = failed
-        return self.failed[key]
+            self.failed[earlier] = failed
+        return self.failed[earlier]
 
     def resolve(self, label, chip, name, check):
         earlier = check.get('carried_from')
@@ -325,7 +324,7 @@ class CarryContext:
         record, changed, maps, tag = self.changed(earlier)
         require(record_checks(record).get((label, name)) == 'passed',
                 f'{label}/{name}: {earlier} has no passed result for this check to carry')
-        require((label, name) not in self.failed_since(tag, earlier),
+        require((label, name) not in self.failed_since(earlier, tag),
                 f'{label}/{name}: a record for {earlier} or later was committed with this check failed')
         hits = sorted({path for impact in maps for path in changed if name in blocked_by(impact, path)})
         require(not hits, f'{label}/{name}: cannot carry from {earlier}; changed since v{earlier}: ' + ', '.join(hits))
