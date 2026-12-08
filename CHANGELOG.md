@@ -20,6 +20,7 @@ Read the [safety, warranty and liability notice](SAFETY.md) before installing. T
 ### Known limits
 
 - V2: after long use with Bluetooth on, remote sharing can stay offline while the timer itself works normally, with sharing showing **Waiting for free memory before connecting.** Restart the timer to bring sharing back. The lock, its timing and Bluetooth are not affected.
+- Hardware checks for this release are the maintainer's own bench report on one unit of each model ([docs/qualification](docs/qualification/README.md)). Some situations were not tried on a real timer for this release: reconnecting after the Wi-Fi network goes away, recovering from an interrupted update, recovering Bluetooth pairing, updating over Bluetooth, and installing the Bluetooth app on a phone.
 
 ## [1.0.0-rc.3] - 2026-10-25
 
