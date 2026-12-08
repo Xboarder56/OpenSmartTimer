@@ -187,7 +187,7 @@ class CarryContext:
                          for label in KNOWN_CHECKS}
         self.warnings = []
         self.earlier = {}
-        self.failed = None
+        self.failed = {}
 
     def commit(self, name):
         return self.git('rev-parse', '--verify', '--end-of-options', f'{name}^{{commit}}').decode().strip()
@@ -283,7 +283,7 @@ class CarryContext:
 
     def failed_before(self, tag):
         """(label, name) pairs any committed revision of this version's record marked failed."""
-        if self.failed is None:
+        if tag not in self.failed:
             path = f'docs/qualification/{self.version}.json'
             failed = set()
             for revision in self.revisions:
@@ -296,8 +296,8 @@ class CarryContext:
                     except ValueError as error:
                         raise ValueError(f'Cannot read {path} at {commit} to check for failed results: {error}') from error
                     failed |= {key for key, status in record_checks(earlier_record).items() if status == 'failed'}
-            self.failed = failed
-        return self.failed
+            self.failed[tag] = failed
+        return self.failed[tag]
 
     def resolve(self, label, chip, name, check):
         earlier = check.get('carried_from')

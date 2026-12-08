@@ -608,6 +608,23 @@ class CarryForwardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Cannot read docs/qualification/1.0.0.json'):
             self.validate(carried(LATER, EARLIER, ['relay_qualification'], chips=V2))
 
+    def test_failed_results_are_searched_from_each_earlier_tag(self):
+        failed = versioned(LATER, {('ESP32-C3', 'relay_qualification'): 'failed'})
+        self.write(f'docs/qualification/{LATER}.json', json.dumps(failed))
+        self.commit('record a failure')
+        self.write_versions('1.0.0-rc.4')
+        self.tag_release('1.0.0-rc.4', self.map_text())
+        self.write_versions(LATER)
+        self.commit('1.0.0 again')
+        # The failure lies between rc.3 and rc.4: a carry from rc.4 alone does
+        # not see it, but one from rc.3 must, even if rc.4 is resolved first.
+        self.assert_carries(['relay_qualification'], earlier='1.0.0-rc.4')
+        value = carried(LATER, '1.0.0-rc.4', ['rest_sse'], chips=V2)
+        value['artifacts'][1]['checks']['relay_qualification'] = {
+            'status': 'carried', 'carried_from': EARLIER, 'summary': 'Carried.'}
+        with self.assertRaisesRegex(ValueError, 'relay_qualification: a committed revision of the 1.0.0 record marked this check failed'):
+            self.validate(value)
+
     def test_recorded_source_revision_and_checkout_are_both_checked(self):
         value = carried(LATER, EARLIER, ['relay_qualification'], chips=V2)
         value['source'] = {'repository': 'example-owner/OpenSmartTimer', 'revision': self.head()}
