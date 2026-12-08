@@ -1493,7 +1493,7 @@ the person approved; if the site now offers a different one, the download stops.
 
 ```sh
 curl -X POST -H 'Content-Type: application/json' \
-  -d '{"release_version":"1.0.0-rc.3"}' http://smarttimer.local/api/v1/ota/download
+  -d '{"release_version":"1.0.0"}' http://smarttimer.local/api/v1/ota/download
 ```
 
 `202 {"started":true}` means the download is running; follow `ota_download` in

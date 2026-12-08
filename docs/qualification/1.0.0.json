@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "firmware_version": "1.0.0",
+  "recorded_utc": "2026-11-05T17:38:04Z",
+  "qualification": "partial",
+  "source": null,
+  "note": "Provisional: lists the locally built images of this source with every check pending. It is replaced with the CI-built images and the maintainer's bench results before the release is tagged.",
+  "artifacts": [
+    {
+      "hardware_model": "MagBound Smart Timer V1",
+      "chip_family": "ESP8266",
+      "file": "OpenSmartTimer-1.0.0-MagBoundV1-ESP8266.bin",
+      "build_id": "413d4e91d5cd742c11df7a91",
+      "size_bytes": 521744,
+      "crc32": "603b5757",
+      "sha256": "f15032206403c6701523ce0e12b81cdaf75e0e1583da5138689a9882cb789ea7",
+      "checks": {
+        "rest_sse": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "signed_http_ota": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "mixed_transport_soak": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "physical_safety": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "network_recovery": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "ota_recovery_vendor_rollback": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        }
+      }
+    },
+    {
+      "hardware_model": "MagBound Smart Timer V2",
+      "chip_family": "ESP32-C3",
+      "file": "OpenSmartTimer-1.0.0-MagBoundV2-ESP32C3.bin",
+      "build_id": "4c0dc1e76586e5981324deaf",
+      "size_bytes": 1266176,
+      "crc32": "3cb23174",
+      "sha256": "eace2bf7b11b81537bf4b36656095318c8c1d0286b82ad4978280f4f61d586c8",
+      "checks": {
+        "rest_sse": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "signed_http_ota": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "mixed_transport_soak": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "physical_safety": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "network_recovery": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "ota_recovery_vendor_rollback": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "bluetooth_approval_recovery": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "signed_bluetooth_ota": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        },
+        "relay_qualification": {
+          "status": "pending",
+          "summary": "Not yet checked on this image."
+        }
+      }
+    }
+  ],
+  "checks": {
+    "companion_phone_pwa": {
+      "status": "pending",
+      "summary": "Not yet checked on this release."
+    }
+  }
+}

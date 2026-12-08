@@ -846,7 +846,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 self.send_error_json("firmware updates require an open timer", 409, "timer_active")
             else:
                 values = self.read_form()
-                STATE.download = {"started": time.monotonic(), "version": values.get("release_version") or "1.0.0-rc.3",
+                STATE.download = {"started": time.monotonic(), "version": values.get("release_version") or "1.0.0",
                                   "fail": values.get("release_version") == "9.9.9"}
                 self.send_json({"started": True}, 202)
             return
