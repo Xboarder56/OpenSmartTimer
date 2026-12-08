@@ -790,6 +790,18 @@ class CarryForwardTests(unittest.TestCase):
         value = versioned(LATER)
         with self.assertRaisesRegex(ValueError, 'Missing source provenance'):
             qualification.validate(value, repo_root=self.repo)
+        # A pending draft may lack a source until CI builds its images, but not once published.
+        draft = versioned(LATER, {('ESP8266', 'rest_sse'): 'pending'})
+        self.assertEqual(qualification.validate(draft, allow_pending=True, repo_root=self.repo), ['ESP8266/rest_sse: pending'])
+        for options in ({}, {'release_candidate': True}, {'allow_pending': True, 'release_candidate': True}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, 'Missing source provenance'):
+                qualification.validate(draft, repo_root=self.repo, **options)
+        # A record without a source cannot be carried from, even as a draft at its tag.
+        self.write('docs/qualification/1.0.1.json', json.dumps(versioned('1.0.1')))
+        self.commit('1.0.1 without a source')
+        self.git('tag', 'v1.0.1')
+        with self.assertRaisesRegex(ValueError, 'Missing source provenance in the 1.0.1 record'):
+            self.validate(carried('1.0.2', '1.0.1', ['rest_sse'], chips=V2))
         self.assertEqual(qualification.validate(versioned(EARLIER), repo_root=self.repo), [])
 
     def test_recorded_source_revision_and_checkout_are_both_checked(self):

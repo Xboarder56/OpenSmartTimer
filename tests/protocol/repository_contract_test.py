@@ -52,6 +52,10 @@ class RepositoryContract(unittest.TestCase):
         self.assertIn('verify_qualification.py --allow-pending --release-candidate', str(release['release-source']['steps']))
         # The draft refuses CI images that are not the bench-qualified bytes.
         self.assertIn('--images dist/release', str(release['draft']['steps']))
+        # The local gate's bundle has no source, so it too compares bytes.
+        gate = (ROOT / 'scripts/check_release.sh').read_text()
+        self.assertEqual(gate.count('--images "$repo_root/dist/firmware"'), 2)
+        self.assertNotIn('--bundle', gate)
         self.assertEqual(release['verified-build']['needs'], 'release-source')
         self.assertEqual(release['draft']['needs'], 'verified-build')
         self.assertIn('--draft', str(release['draft']['steps']))

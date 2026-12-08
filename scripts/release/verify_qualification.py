@@ -219,6 +219,8 @@ class CarryContext:
         require(isinstance(record, dict) and record.get('firmware_version') == earlier,
                 f'Qualification record at v{earlier} names a different version')
         validate(record, allow_pending=True, resolve_carries=False, repo_root=self.repo_root)
+        require(record.get('source') is not None or earlier in UNSOURCED_RECORDS,
+                f'Missing source provenance in the {earlier} record; cannot carry from it')
         # Measure from the source the earlier images were built from, when recorded.
         if record.get('source'):
             baseline = self.commit(record['source']['revision'])
@@ -342,7 +344,10 @@ def validate(record, *, allow_pending=False, bundle=None, release_candidate=Fals
     require(record.get('qualification') in {'partial', 'hardware-qualified'}, 'Invalid qualification label')
     require(isinstance(record.get('recorded_utc'), str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', record['recorded_utc']), 'Missing recorded UTC timestamp')
     source = record.get('source')
-    require(source is not None or version in UNSOURCED_RECORDS, 'Missing source provenance')
+    # A draft written before CI builds the images may lack a source; anything
+    # published, and any record carried from, must name it.
+    require(source is not None or version in UNSOURCED_RECORDS or (allow_pending and not release_candidate),
+            'Missing source provenance')
     require(source is None or (isinstance(source, dict) and re.fullmatch(r'[0-9a-f]{40}', source.get('revision', ''))
                               and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', source.get('repository', ''))), 'Invalid source provenance')
     artifacts = record.get('artifacts')
