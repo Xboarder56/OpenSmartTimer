@@ -55,14 +55,15 @@ state.
 
 Commands reach the controller the way the firmware sends them:
 
-- through `TimerCommandAuthority`, as the `/api/timer` handlers, Bluetooth and
-  the relay do;
+- through `TimerCommandAuthority`, as the `/api/v1/timer/...` handlers,
+  Bluetooth and the relay do;
 - through the V2 Bluetooth and relay parsers, with their boot, session and
   link checks;
 - directly, as the legacy HTTP routes in `WebApi.cpp` do (`/setMagnetLock`,
   `/pause`, `/resume`, `/setLockMode`). These meet only the controller's own
   checks, so the scenarios cover them separately, including while the
-  emergency input is held.
+  emergency input is held. The mirror test below checks that each route still
+  makes the controller calls the scenarios make.
 
 `WebApi.cpp` itself is not built here.
 
@@ -93,8 +94,8 @@ deadline and its share-link limit. That record is kept by the test and decides
 independently, for example, that any command arriving after the deadline must
 find the lock released. It is not a second implementation of the timer rules.
 Idle stretches are skipped without simulating each loop pass. Each skip stops
-a random few seconds before the next deadline or limit, so early and late
-releases are still seen. On failure it prints the seed.
+five loop periods plus a random 0 to 3 seconds before the next deadline or
+limit, so early and late releases are still seen. On failure it prints the seed.
 
 The soak reads three environment variables. Each prints a line when set, and
 the run stops with an error on a malformed value:
@@ -110,13 +111,30 @@ The harness therefore copies these parts of them:
 - the input debounce and the emergency part of `handlePhysicalInputs()`;
 - setup and loop order;
 - the V2 loop watchdog;
-- the V2 backstop's timing (`armAt()`'s delay) and pin writes (`onTimer()`).
+- the V2 backstop: `armAt()`, `cancel()`, `fired()`, `ensureTimer()` and
+  `onTimer()`.
 
-`protocol/virtual_timer_mirror_test.py` fails when any of those changes. It
-compares whole function bodies with comments and whitespace removed, and
-rejects any GPIO write in `main.cpp` outside the interrupt. For the backstop,
-the arm and cancel calls are the real controller's. The esp_timer that fires
-them is a model checked only by that comparison.
+`protocol/virtual_timer_mirror_test.py` fails when any of those changes:
+
+- It compares whole function bodies, as the compiler sees them: lines joined
+  at a trailing backslash, comments and `#if 0` blocks removed, whitespace
+  normalised. Each compared function must have exactly one definition.
+- It fails on any `#if 0` or `#if false`, or a `//` comment ending in a
+  backslash, in `main.cpp`, `DeadlineBackstop.cpp`, `BluetoothApplication.cpp`
+  and `WebApi.cpp`.
+- The order checks look inside `installEmergencyLatch()`, `setup()` and
+  `loop()`.
+- It checks the controller calls of the legacy HTTP routes, and that
+  `BluetoothApplication` runs a command at the current `millis()`.
+- It scans `main.cpp`, and only `main.cpp`, for code outside the interrupt
+  that could drive a lock output: any `writeLock` other than
+  `Hardware::writeLock(false)`, `using` or namespace aliases of `Hardware`,
+  and GPIO, LEDC, `pinMode`, register and volatile-pointer writes. This is a
+  textual scan, not proof.
+
+For the backstop, the arm and cancel calls are the real controller's. The
+esp_timer that fires them is a model, tied to the firmware only by that
+comparison.
 
 What it shows: under simulated time, inputs and resets, the shared timer
 rules and the command paths built here release the lock output when they

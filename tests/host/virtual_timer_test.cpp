@@ -13,6 +13,7 @@
 // Bluetooth stack, and it does not replace the physical bench checks.
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -1040,6 +1041,29 @@ void scenarioOverdueCommand() {
   CHECK(!timer.timer().setRemaining(kMinute, timer.board().millis()));
   expectReleasedByCommand(timer);
 
+  // The other legacy routes (/setMagnetLock open, /setLockMode, /pause,
+  // /resume) also skip the authority: each settles in the controller.
+  using LegacyCall = bool (*)(TimerController&, uint32_t);
+  const struct {
+    const char* name;
+    LegacyCall call;
+  } legacyRoutes[] = {
+      {"overdue stop (legacy open route) releases as expired",
+       [](TimerController& c, uint32_t now) { return c.stop(false, now); }},
+      {"overdue setSealed (legacy lock route) releases",
+       [](TimerController& c, uint32_t now) { return !c.setSealed(true, now); }},
+      {"overdue pause (legacy route) releases",
+       [](TimerController& c, uint32_t now) { return !c.pause(now); }},
+      {"overdue resume (legacy route) releases",
+       [](TimerController& c, uint32_t now) { return !c.resume(now); }},
+  };
+  for (const auto& route : legacyRoutes) {
+    context.scenario = route.name;
+    overdueSession(timer, late);
+    CHECK(timer.legacy(route.call));
+    expectReleasedByCommand(timer);
+  }
+
 #if defined(SMART_TIMER_HARDWARE_V2)
   context.scenario = "overdue Bluetooth adjust releases";
   overdueSession(timer, late);
@@ -1720,8 +1744,8 @@ class Soak {
                        before.due, before.hold ? before.holdAt : 0, now) + label);
       const bool reachesTimer =
           valid && !before.sealed &&
-          (issued.op == TimerCommandOp::Release ||
-           (issued.op == TimerCommandOp::Adjust && issued.value < 0) ||
+          (issued.op == TimerCommandOp::Release || issued.op == TimerCommandOp::Resume ||
+           (issued.op == TimerCommandOp::Adjust && issued.value != 0) ||
            (issued.op == TimerCommandOp::Pause && before.state == TimerState::Running &&
             settings.allowPause) ||
            (issued.op == TimerCommandOp::LockControls &&
@@ -1927,8 +1951,11 @@ namespace {
 uint64_t environmentNumber(const char* name, const char* text, bool positive) {
   char* end = nullptr;
   errno = 0;
-  const unsigned long long value = std::strtoull(text, &end, 0);
-  if (text[0] < '0' || text[0] > '9' || end == text || *end != '\0' || errno != 0 ||
+  // Base 10 unless 0x: a replayed seed such as 0571 must not read as octal.
+  const bool hex = text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+  const unsigned long long value = std::strtoull(hex ? text + 2 : text, &end, hex ? 16 : 10);
+  if (text[0] < '0' || text[0] > '9' || end == text + (hex ? 2 : 0) || *end != '\0' ||
+      errno != 0 || (hex && !std::isxdigit(static_cast<unsigned char>(text[2]))) ||
       (positive && value == 0)) {
     std::fprintf(stderr, "virtual timer: %s=\"%s\" is not a %snumber\n", name, text,
                  positive ? "positive " : "");

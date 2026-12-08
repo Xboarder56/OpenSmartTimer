@@ -22,7 +22,7 @@
 //     drives lock pin A and the indicator inactive by register.
 //
 // Commands enter as the firmware sends them. command() goes through the
-// authority, as /api/timer, Bluetooth and the relay do. ble() and relay()
+// authority, as /api/v1/timer/..., Bluetooth and the relay do. ble() and relay()
 // go through the V2 parsers. legacy() calls the controller directly, as the
 // legacy HTTP routes in WebApi.cpp do.
 
@@ -117,7 +117,7 @@ class VirtualTimer {
   OwnerSettings ownerSettings() const { return settings_; }
 
   // Remote commands at the current time through TimerCommandAuthority, as
-  // the REST /api/timer handlers, Bluetooth and the relay use it. WebApi.cpp
+  // the REST /api/v1/timer/... handlers, Bluetooth and the relay use it. WebApi.cpp
   // is not host-built.
   TimerCommandOutcome command(const TimerCommand& command);
   // The legacy HTTP routes (/setMagnetLock, /pause, /resume, /setLockMode;
