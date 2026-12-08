@@ -35,31 +35,35 @@ Every record lists every check, each with a status and a summary. A stable relea
 
 The **optional** checks (`network_recovery` and `ota_recovery_vendor_rollback` on both models, `bluetooth_approval_recovery` and `signed_bluetooth_ota` on V2, and the release-level `companion_phone_pwa`) may stay `pending`, or be `passed` or carried under the same rules. None of them may be `failed`: a failed check, optional or not, blocks a stable release, a release candidate and the `hardware-qualified` label. The verifier prints each optional check that is still pending (`NOT CHECKED (optional): ESP32-C3/signed_bluetooth_ota`) so the reviewer sees what was not bench-checked. A stable release with optional checks pending should name them under **Known limits** in its `CHANGELOG.md` section, in terms an owner understands.
 
-The split lives in `required_for_stable` in [`scripts/release/qualification_impact.json`](../../scripts/release/qualification_impact.json), next to the impact map. For a record with carried checks, a check is required if the map at the source or at any earlier tag it carries from requires it, so the split cannot be loosened for results already recorded. `physical_safety` cannot be made optional.
+The split lives in `required_for_stable` in [`scripts/release/qualification_impact.json`](../../scripts/release/qualification_impact.json). For a record with carried checks, a check is required if the map at the source or at any earlier release it carries from requires it. `physical_safety` cannot be made optional.
 
 ## Carrying a check forward
 
 A new version's record names its own images, but a check whose inputs did not change since an earlier release may point at that release's result instead of being repeated on the bench:
 
 ```json
-"rest_sse": {
+"relay_qualification": {
   "status": "carried",
   "carried_from": "1.0.0-rc.3",
   "summary": "Carried from 1.0.0-rc.3; nothing that affects it changed."
 }
 ```
 
-The verifier accepts a carried check only if all of these hold, and rejects it otherwise:
+**Firmware is all or nothing.** Any change to `src/`, `include/`, `web/`, `platformio.ini`, the build scripts, `framework/esp32c3/lock.json`, board, partition or linker files, or `.github/workflows/ci.yml` blocks every carry. Firmware shares one loop, one heap and one timer authority, so no file list can promise that a change reaches only one check. Carrying is for releases whose firmware source is unchanged apart from the version line.
+
+**Everything else is classified by the map**, in this order: a `global` path blocks every check; a `scoped` rule blocks only the checks it lists (the relay server and its image inputs block `relay_qualification` and the soak; `bluetooth-app/` blocks the Bluetooth checks, the phone app and the soak; `pages/`, `pages.yml` and the release scripts block the update checks); an `exempt` path (documentation, tests, tools, images, examples, `*.md`, `release.yml`, and `framework/esp32c3/` other than `lock.json`, because CI refuses a framework that does not match its locked hash) blocks nothing; and **any other path blocks every check**, so an unforeseen file such as `.gitattributes` never slips through. Added, deleted and renamed files count as changed. Two differences are ignored: the anchored version line in each version file (for example `firmware_version = 1.0.0` in `platformio.ini`), which must appear exactly as often as the map says on both sides, and a pinned action's commit SHA in `ci.yml`.
+
+**The map cannot be loosened after the fact.** A carry is checked against the map at the source and the map at the earlier release (and at its recorded source revision) separately, and any map that blocks it blocks it; a path is exempt, and a difference ignored, only if every map says so. A tag without a map uses the source's map. Changes to `verify_qualification.py` and the map do not themselves block a carry: neither is an image input, and whoever can edit the verifier could remove any rule about it, so treating them as inputs adds no protection; review their diffs instead.
+
+The verifier also rejects a carried check unless all of these hold:
 
 - `physical_safety` is never carried. The emergency release is checked on the exact images of every release, on both models.
-- `carried_from` is an older version, its tag `v<version>` exists and is an ancestor of the source being verified (`source.revision`, or `HEAD`), and the record committed at that tag has the same check for the same model with status `passed`. Pointing at a check that was itself carried is refused; name the version where it actually ran.
-- No file that can affect the check changed between that tag and the source. [`scripts/release/qualification_impact.json`](../../scripts/release/qualification_impact.json) lists, per check, the paths that can; a change to a path under `global` blocks every carry. A changed firmware file under `src/`, `include/`, `web/` or `bluetooth-app/` that no specific check names is treated as global, so a new file blocks carries until the map describes it.
-- The map that decides is the union of the map at the source and the map at the earlier tag (or only the source's, if that tag has none): blocking paths and required checks are combined, and the version-file and action-pin exceptions apply only where both maps grant them. Loosening the map later therefore never shrinks what blocks a carry from an earlier release. A map that does not parse at either revision rejects the carry.
-- Changes to `verify_qualification.py` and the map itself do not block a carry. Neither is an image input, and whoever can edit the verifier could remove any rule about it, so treating them as inputs would add no protection; review their diffs instead.
-- Added, deleted and renamed files count as changed, and so does any other difference, with two exceptions: in the version files listed in the map (such as `platformio.ini`) a difference consisting only of the two version strings is ignored, and in `.github/workflows/ci.yml`, which builds the images, a pinned action may move to a new commit SHA. `framework/esp32c3/lock.json` stands for the whole V2 framework, because CI refuses a framework archive that differs from its locked hash.
-- The changes are taken up to the recorded `source.revision` and up to the checkout being released, so nothing changed after the recorded revision goes unseen.
-- Any git error, missing tag or unreadable record rejects the carry. The release workflow fetches full history for this; a local check needs the release tags fetched.
+- `carried_from` is an older version whose tag `v<version>` is an ancestor of the source (`source.revision`, and the checkout being released), and the record at that tag has the same check for the same model as `passed`. Pointing at a check that was itself carried is refused.
+- Changes are measured from the earlier record's `source.revision`, which must be an ancestor of its tag. A record with `source: null`, such as 1.0.0-rc.3, is measured from the tag, and the verifier prints a `WARNING` saying so.
+- No committed revision of this version's record has marked the check `failed`.
+- Neither revision contains a symlink or a submodule outside the exempt paths, since their contents would not appear in the comparison.
+- Any git error, missing tag or unreadable record or map rejects the carry. The release workflow fetches full history; a local check needs the release tags fetched.
 
-A carried check counts as satisfied for a `hardware-qualified` record; a carried soak keeps the duration recorded at its origin. The verifier prints each one (`CARRIED: ESP8266/rest_sse from 1.0.0-rc.3`) so the reviewer of the draft sees which results were not repeated. When unsure whether a path can affect a check, add it to the map.
+A carried check counts as satisfied for a `hardware-qualified` record; a carried soak keeps the duration recorded at its origin. The verifier prints each one (`CARRIED: ESP32-C3/relay_qualification from 1.0.0-rc.3`). Because carries are measured from release tags, protect `v*` tags from being updated or deleted with a repository ruleset.
 
 See [Testing and verification](../VALIDATION.md) for the distinction between source checks, image validation and physical-device checks, and [Building](../BUILDING.md#release-artifacts) for distributed artifact formats.

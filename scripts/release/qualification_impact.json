@@ -1,5 +1,15 @@
 {
-  "comment": "Which repository paths can change the outcome of each bench check. A check may carry forward from an earlier version only if no file matching its patterns or the global patterns changed since that version's tag. Patterns are fnmatch globs on the full repository path ('*' also matches '/'). When unsure, include the path. A carry is judged against the union of this map at the source and at the earlier tag, so removing a path or a required check here never loosens an earlier release's carries. required_for_stable: the checks a stable release and a hardware-qualified record need passed or carried; every other check is optional and may stay pending, but must still be recorded and may never be failed. action_pins: in these files only the commit SHA (and its comment) of a pinned 'uses:' action may change. version_files: a difference made only of the two version strings is not a change.",
+  "comment": [
+    "Which changed paths stop a qualification check from carrying forward from an earlier release.",
+    "Each changed path is classified in this order: 'global' blocks every check; a 'scoped' rule blocks only its checks; 'exempt' blocks nothing; any other path blocks every check.",
+    "Patterns are fnmatch globs on the full repository path, and '*' also matches '/'.",
+    "Firmware inputs are all global: a change to any of them can reach any check, so firmware carries are all or nothing.",
+    "A carry is judged against this map at the source and at the earlier release, and blocked if either map blocks it; a path is exempt only if every map exempts it.",
+    "required_for_stable: checks a stable release needs passed or carried; the others are optional, must still be recorded and may never be failed.",
+    "action_pins: only the commit SHA (and its comment) of a pinned 'uses:' action may change.",
+    "version_files: a difference made only of the anchored version line, matched exactly 'count' times on both sides, is not a change.",
+    "verify_qualification.py and this file decide carries but are not inputs, so the verifier never counts them."
+  ],
   "required_for_stable": {
     "ESP8266": [
       "rest_sse",
@@ -18,172 +28,127 @@
   },
   "global": [
     "platformio.ini",
-    "src/main.cpp",
-    "src/TimerController.cpp",
-    "include/TimerController.h",
-    "src/TimerCommandAuthority.cpp",
-    "include/TimerCommandAuthority.h",
-    "src/DeadlineBackstop.cpp",
-    "include/DeadlineBackstop.h",
-    "src/DeviceConfig.cpp",
-    "include/DeviceConfig.h",
-    "include/Hardware.h",
-    "include/Platform.h",
-    "include/BoardProfile*.h",
-    "include/boards/*",
-    "include/flash/*",
-    "include/ResetTrace.h",
-    "include/CheckedJsonWriter.h",
-    "include/SocketWrite.h",
-    "framework/esp32c3/lock.json",
-    "boards/*",
-    "lib/*",
-    "default.csv",
-    "partitions*.csv",
-    "*.ld",
-    ".github/workflows/ci.yml",
-    "scripts/build/*",
-    "scripts/build_firmware.sh",
-    "scripts/build_framework_esp32c3.sh",
-    "scripts/framework/*"
-  ],
-  "unmapped_firmware_is_global": [
     "src/*",
     "include/*",
     "web/*",
-    "bluetooth-app/*"
+    "framework/esp32c3/lock.json",
+    "scripts/build/*",
+    "scripts/build_firmware.sh",
+    "scripts/build_framework_esp32c3.sh",
+    "scripts/framework/*",
+    "boards/*",
+    "lib/*",
+    "*.csv",
+    "*.ld",
+    ".github/workflows/ci.yml"
+  ],
+  "scoped": [
+    {
+      "paths": [
+        "relay/*",
+        ".dockerignore",
+        "LICENSE",
+        "LICENSE-ESPRESSIF-EXCEPTION",
+        "NOTICE",
+        "THIRD_PARTY_NOTICES.md",
+        "third-party/*"
+      ],
+      "except": [
+        "relay/tests/*",
+        "relay/tools/*"
+      ],
+      "checks": [
+        "relay_qualification",
+        "mixed_transport_soak"
+      ]
+    },
+    {
+      "paths": [
+        "bluetooth-app/*"
+      ],
+      "checks": [
+        "bluetooth_approval_recovery",
+        "signed_bluetooth_ota",
+        "companion_phone_pwa",
+        "mixed_transport_soak"
+      ]
+    },
+    {
+      "paths": [
+        "pages/*",
+        ".github/workflows/pages.yml"
+      ],
+      "checks": [
+        "companion_phone_pwa",
+        "signed_http_ota",
+        "ota_recovery_vendor_rollback",
+        "signed_bluetooth_ota"
+      ]
+    },
+    {
+      "paths": [
+        "scripts/release/*"
+      ],
+      "except": [
+        "scripts/release/verify_qualification.py",
+        "scripts/release/qualification_impact.json"
+      ],
+      "checks": [
+        "signed_http_ota",
+        "ota_recovery_vendor_rollback",
+        "signed_bluetooth_ota"
+      ]
+    },
+    {
+      "paths": [
+        "requirements-dev.in",
+        "requirements-dev.txt"
+      ],
+      "checks": [
+        "signed_http_ota",
+        "ota_recovery_vendor_rollback",
+        "signed_bluetooth_ota",
+        "companion_phone_pwa"
+      ]
+    }
+  ],
+  "exempt": [
+    "docs/*",
+    "tests/*",
+    "relay/tests/*",
+    "tools/*",
+    "relay/tools/*",
+    "images/*",
+    "examples/*",
+    "*.md",
+    ".github/workflows/release.yml",
+    ".github/ISSUE_TEMPLATE/*",
+    ".github/dependabot.yml",
+    "framework/esp32c3/*"
   ],
   "action_pins": [
     ".github/workflows/ci.yml"
   ],
-  "version_files": [
-    "platformio.ini",
-    "relay/pyproject.toml",
-    "relay/src/ostrelay/__init__.py",
-    "relay/docker-compose.yml",
-    "relay/tests/compose.yml"
-  ],
-  "checks": {
-    "physical_safety": null,
-    "rest_sse": [
-      "src/Web*",
-      "include/Web*",
-      "src/CooperativeWebServer.cpp",
-      "include/CooperativeWebServer.h",
-      "src/HttpRequestFields.cpp",
-      "include/HttpRequestFields.h",
-      "src/LocalNetwork.cpp",
-      "include/LocalNetwork.h",
-      "include/SseWriteCursor.h",
-      "web/*"
-    ],
-    "signed_http_ota": [
-      "src/ReleaseUpdate*",
-      "include/ReleaseUpdate*",
-      "src/UpdateDownload*",
-      "include/UpdateDownload*",
-      "src/UpdateFeedRecord*",
-      "include/UpdateFeedRecord*",
-      "src/OtaImageValidation*",
-      "include/OtaImageValidation*",
-      "src/Web*",
-      "include/Web*",
-      "src/CooperativeWebServer.cpp",
-      "include/CooperativeWebServer.h",
-      "src/HttpRequestFields.cpp",
-      "include/HttpRequestFields.h",
-      "web/*",
-      "scripts/release/*"
-    ],
-    "ota_recovery_vendor_rollback": [
-      "src/ReleaseUpdate*",
-      "include/ReleaseUpdate*",
-      "src/UpdateDownload*",
-      "include/UpdateDownload*",
-      "src/UpdateFeedRecord*",
-      "include/UpdateFeedRecord*",
-      "src/OtaImageValidation*",
-      "include/OtaImageValidation*",
-      "src/Web*",
-      "include/Web*",
-      "src/CooperativeWebServer.cpp",
-      "include/CooperativeWebServer.h",
-      "src/HttpRequestFields.cpp",
-      "include/HttpRequestFields.h",
-      "web/*",
-      "scripts/release/*"
-    ],
-    "network_recovery": [
-      "src/LocalNetwork.cpp",
-      "include/LocalNetwork.h",
-      "src/Web*",
-      "include/Web*",
-      "src/CooperativeWebServer.cpp",
-      "include/CooperativeWebServer.h",
-      "src/HttpRequestFields.cpp",
-      "include/HttpRequestFields.h",
-      "src/relay/*",
-      "include/relay/*",
-      "web/*"
-    ],
-    "mixed_transport_soak": [
-      "src/*",
-      "include/*",
-      "web/*",
-      "bluetooth-app/*",
-      "relay/src/*",
-      "relay/spa/*",
-      "relay/Dockerfile",
-      "relay/docker-compose*.yml",
-      "relay/pyproject.toml",
-      "relay/requirements.lock",
-      "relay/requirements.txt"
-    ],
-    "bluetooth_approval_recovery": [
-      "src/Ble*",
-      "include/Ble*",
-      "src/Bluetooth*",
-      "include/Bluetooth*",
-      "bluetooth-app/*",
-      "web/*"
-    ],
-    "signed_bluetooth_ota": [
-      "src/Ble*",
-      "include/Ble*",
-      "src/Bluetooth*",
-      "include/Bluetooth*",
-      "bluetooth-app/*",
-      "web/*",
-      "src/ReleaseUpdate*",
-      "include/ReleaseUpdate*",
-      "src/UpdateDownload*",
-      "include/UpdateDownload*",
-      "src/UpdateFeedRecord*",
-      "include/UpdateFeedRecord*",
-      "src/OtaImageValidation*",
-      "include/OtaImageValidation*",
-      "scripts/release/*"
-    ],
-    "relay_qualification": [
-      "src/relay/*",
-      "include/relay/*",
-      "src/WebRelay.cpp",
-      "relay/src/*",
-      "relay/spa/*",
-      "relay/partner/*",
-      "relay/ops/*",
-      "relay/Dockerfile",
-      "relay/docker-compose*.yml",
-      "relay/pyproject.toml",
-      "relay/requirements.lock",
-      "relay/requirements.txt"
-    ],
-    "companion_phone_pwa": [
-      "bluetooth-app/*",
-      "web/*",
-      "pages/*",
-      ".github/workflows/pages.yml",
-      "include/ReleaseUpdateConfig.h"
-    ]
+  "version_files": {
+    "platformio.ini": {
+      "pattern": "^firmware_version = {version}$",
+      "count": 1
+    },
+    "relay/pyproject.toml": {
+      "pattern": "^version = \"{version}\"$",
+      "count": 1
+    },
+    "relay/src/ostrelay/__init__.py": {
+      "pattern": "^__version__ = \"{version}\"$",
+      "count": 1
+    },
+    "relay/docker-compose.yml": {
+      "pattern": "^    image: ostrelay:{version}$",
+      "count": 1
+    },
+    "relay/tests/compose.yml": {
+      "pattern": "^    image: ostrelay-test:{version}$",
+      "count": 1
+    }
   }
 }
