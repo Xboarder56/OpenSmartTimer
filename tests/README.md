@@ -124,13 +124,19 @@ The harness therefore copies these parts of them:
   and `WebApi.cpp`.
 - The order checks look inside `installEmergencyLatch()`, `setup()` and
   `loop()`.
-- It checks the controller calls of the legacy HTTP routes, and that
+- It compares the whole bodies of the legacy HTTP routes (`/setMagnetLock`,
+  `/pause`, `/resume`, `/setLockMode`), requires every other changing
+  controller call in `WebApi.cpp` to sit inside one of them, and checks that
   `BluetoothApplication` runs a command at the current `millis()`.
-- It scans `main.cpp`, and only `main.cpp`, for code outside the interrupt
-  that could drive a lock output: any `writeLock` other than
-  `Hardware::writeLock(false)`, `using` or namespace aliases of `Hardware`,
-  and GPIO, LEDC, `pinMode`, register and volatile-pointer writes. This is a
-  textual scan, not proof.
+- It scans `main.cpp`, and only `main.cpp`, outside the interrupt: the only
+  `writeLock` allowed is `Hardware::writeLock(false)`, and `using` or
+  namespace aliases of `Hardware` are refused. Every other kind of pin access
+  is refused too, reads included, whether or not it touches a lock pin:
+  `volatile`, raw-address pointer casts, `digitalWrite`, `analogWrite`, LEDC,
+  `pinMode`, any
+  `gpio_*()` call, and register macros and names. The exception is
+  `digitalRead`, which the input debounce uses. This is a textual scan, not
+  proof.
 
 For the backstop, the arm and cancel calls are the real controller's. The
 esp_timer that fires them is a model, tied to the firmware only by that

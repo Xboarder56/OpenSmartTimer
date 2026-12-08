@@ -134,18 +134,42 @@ BACKSTOP = {
 }
 
 # The legacy HTTP routes call TimerController directly; VirtualTimer::legacy()
-# makes the same calls (scenarioLegacyRoutes). Calls per route, in order.
+# makes the same calls (scenarioLegacyRoutes). Whole handler bodies, and no
+# other WebApi.cpp code may call a changing controller method.
 LEGACY_ROUTES = {
-    '/setMagnetLock': [('emergencyInputActive', ''), ('snapshot', 'millis()'),
-                       ('setRemaining', 'duration, millis()'),
-                       ('stop', 'false, millis()'), ('snapshot', 'millis()')],
-    '/pause': [('pause', 'millis()'), ('snapshot', 'millis()')],
-    '/resume': [('resume', 'millis()'), ('snapshot', 'millis()')],
-    '/setLockMode': [('setSealed', 'true, millis()')],
+    '/setMagnetLock': (
+        '{ if (!allowRequest(true)) { return; } const bool close = '
+        'requestValue("t_state") == "1"; const uint32_t duration = '
+        'parseUnsigned(requestValue("i_state")); if (close && '
+        'timer_.emergencyInputActive()) { server_.send(409, "text/plain", '
+        '"emergency input active"); return; } const TimerSnapshot before = '
+        'timer_.snapshot(millis()); const bool legacyZeroAdjustment = close && '
+        'duration == 0 && before.state != TimerState::Open && !before.sealed; const'
+        ' bool success = close ? (legacyZeroAdjustment || '
+        'timer_.setRemaining(duration, millis())) : timer_.stop(false, millis()); '
+        'if (!success) { server_.send(409, "text/plain", '
+        'timer_.snapshot(millis()).sealed ? "sealed" : "invalid"); return; } '
+        'server_.send(200, "text/plain", close ? "closed" : "open"); }'),
+    '/pause': (
+        '{ if (allowRequest(true)) { const bool success = timer_.pause(millis()); '
+        'const String response = success ? '
+        'String(timer_.snapshot(millis()).remainingMs) + ";closed" : "failed"; '
+        'server_.send(success ? 200 : 409, "text/plain", response); } }'),
+    '/resume': (
+        '{ if (allowRequest(true)) { const bool success = timer_.resume(millis()); '
+        'const String response = success ? '
+        'String(timer_.snapshot(millis()).remainingMs) + ";closed" : "failed"; '
+        'server_.send(success ? 200 : 409, "text/plain", response); } }'),
+    '/setLockMode': (
+        '{ if (allowRequest(true)) { String value = requestValue("l_state"); if '
+        '(value.length() == 0) { value = requestValue("lock_mode"); } const bool '
+        'success = (value == "1" || value == "true") && timer_.setSealed(true, '
+        'millis()); server_.send(success ? 200 : 409, "text/plain", success ? "OK" '
+        ': "failed"); } }'),
 }
 LEGACY_HARNESS = ['c.setRemaining(ms, now)', 'c.stop(false, now)', 'c.pause(now)',
                   'c.resume(now)', 'c.setSealed(true, now)']
-CALL = re.compile(r'timer_\.(\w+)\(((?:[^()]|\([^()]*\))*)\)')
+CHANGING_CALL = re.compile(r'timer_\.(?:setRemaining|stop|pause|resume|setSealed|adjust|start)\(')
 
 # Order the harness reproduces: (what, function header, normalised fragment).
 ORDER = [
@@ -163,7 +187,12 @@ ORDER = [
 ]
 
 # Anything in main.cpp, outside the pinned interrupt, that could drive a lock
-# output. Inputs are configured in Hardware.h; main.cpp has no pinMode.
+# output. Deliberately broad: reads and volatile are banned too. Inputs are
+# configured in Hardware.h; main.cpp has no pinMode.
+GPIO_MESSAGE = (
+    'Lock outputs are driven only by Hardware::writeLock(false) and the stored interrupt '
+    'copy; put pin setup and reads in Hardware.h/.cpp, or if this is not a lock output, '
+    'narrow GPIO_WRITES with a comment for review.')
 GPIO_WRITES = (
     r'\bdigitalWrite\s*\(', r'\banalogWrite\s*\(', r'\bledc\w*', r'\bpinMode\s*\(',
     r'\bgpio_\w+\s*\(', r'\bGPIO\.', r'\bREG_\w+\s*\(', r'\w*PERI_REG\w*',
@@ -245,11 +274,14 @@ class VirtualTimerMirror(unittest.TestCase):
         rest = self.main.replace(isr, '{}')
         self.assertEqual(len(re.findall(r'\bwriteLock\b', rest)),
                          len(re.findall(r'\bHardware::writeLock\s*\(\s*false\s*\)', rest)),
-                         'src/main.cpp uses writeLock other than as Hardware::writeLock(false)')
+                         f'src/main.cpp uses writeLock other than as Hardware::writeLock(false). '
+                         f'{GPIO_MESSAGE}')
         for pattern in GPIO_WRITES:
             with self.subTest(pattern):
-                self.assertIsNone(re.search(pattern, rest),
-                                  f'src/main.cpp may write GPIO outside emergencyEdgeIsr(): {pattern}')
+                match = re.search(pattern, rest)
+                line = '' if match is None else rest[
+                    rest.rfind('\n', 0, match.start()) + 1:rest.find('\n', match.start())].strip()
+                self.assertFalse(match, f'src/main.cpp: {line!r} matches {pattern}. {GPIO_MESSAGE}')
 
     def test_deadline_backstop(self):
         for header, stored in BACKSTOP.items():
@@ -259,11 +291,18 @@ class VirtualTimerMirror(unittest.TestCase):
 
     def test_legacy_routes(self):
         source = clean(self.raw['src/WebApi.cpp'])
-        for route, calls in LEGACY_ROUTES.items():
+        spans = []
+        for route, stored in LEGACY_ROUTES.items():
             with self.subTest(route):
-                body = normalize(block(source, r'server_\.on\("' + re.escape(route) + '"'))
-                self.assertEqual(CALL.findall(body), calls,
-                                 f'{route} calls TimerController differently; update {UPDATE}')
+                body = block(source, r'server_\.on\("' + re.escape(route) + '"')
+                self.assertSame(normalize(body), stored, f'legacy route {route}')
+                start = source.index(body)
+                spans.append((start, start + len(body)))
+        for match in CHANGING_CALL.finditer(source):
+            line = source[source.rfind('\n', 0, match.start()) + 1:source.find('\n', match.start())]
+            self.assertTrue(any(start <= match.start() < end for start, end in spans),
+                            f'src/WebApi.cpp changes the timer outside the legacy routes and '
+                            f'the authority: {line.strip()!r}; update {UPDATE}')
         harness = (ROOT / 'tests/host/virtual_timer_test.cpp').read_text(encoding='utf-8')
         scenario = normalize(block(clean(harness), r'void scenarioLegacyRoutes\(\)'))
         for call in LEGACY_HARNESS:
