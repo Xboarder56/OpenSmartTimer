@@ -2,22 +2,29 @@
 
 // The virtual timer: the real TimerController and TimerCommandAuthority (and
 // on V2 the real BleControlProtocol and relay TimerAuthorityControl) running
-// on a VirtualBoard, with the parts of src/main.cpp that the unlock path
-// depends on reproduced here because main.cpp cannot be built on the host.
+// on a VirtualBoard. Parts of src/main.cpp and src/DeadlineBackstop.cpp that
+// the unlock path depends on are reproduced here, because neither file can
+// be built on the host.
 //
-// Mirrored from src/main.cpp (tests/protocol/virtual_timer_mirror_test.py
-// fails if the original lines change):
+// Reproduced, and compared with the originals (whole bodies, comments and
+// whitespace removed) by tests/protocol/virtual_timer_mirror_test.py:
 //   - emergencyEdgeIsr(): on an edge into the active level, drive lock pin A
 //     and pin B (V1) or the indicator (V2) inactive, set the latch;
 //   - DebouncedInput and the emergency part of handlePhysicalInputs();
 //   - setup() order: TimerController::begin(), then the interrupt, then the
 //     saved pause/lock switches;
 //   - loop() order: physical inputs, then TimerController::tick();
-//   - the V2 loop watchdog (20 s) as a warm reset.
-// The V2 deadline backstop (src/DeadlineBackstop.cpp, ESP-only) is modelled
-// on the host DeadlineBackstop::host fake: armAt() is observed after every
-// firmware call and the one-shot fires kGraceMs after the release time, or
-// kGraceMs after arming when that time has already passed.
+//   - the V2 loop watchdog (20 s) as a warm reset;
+//   - the V2 deadline backstop. The controller's armAt()/cancel() calls are
+//     real (into the host DeadlineBackstop::host fake). The esp_timer behind
+//     them is a model of DeadlineBackstop.cpp: it fires kGraceMs after the
+//     release time, or kGraceMs after arming if that time has passed, and
+//     drives lock pin A and the indicator inactive by register.
+//
+// Commands enter as the firmware sends them. command() goes through the
+// authority, as /api/timer, Bluetooth and the relay do. ble() and relay()
+// go through the V2 parsers. legacy() calls the controller directly, as the
+// legacy HTTP routes in WebApi.cpp do.
 
 #include <cstdint>
 #include <functional>
@@ -90,6 +97,11 @@ class VirtualTimer {
 
   // Physical emergency input.
   void setEmergency(bool active);
+  // Press the emergency input (running the interrupt) just before the next
+  // lock-engaging write: the race TimerController::start() re-checks for.
+  void pressEmergencyBeforeNextEngage() {
+    board_.beforeNextEngagingWrite([this] { setEmergency(true); });
+  }
   bool emergencyPressed() const { return emergencyPressed_; }
   // The harness's copy of the debouncer has caught up with the pin and no
   // interrupt edge is waiting: further loop passes change nothing until the

@@ -9,10 +9,13 @@
 // Electrical model (an assumption, stated so it can be checked against the
 // hardware notes): an output pin that is unpowered or not in OUTPUT mode is
 // read as inactive by the lock driver. Every supported profile is
-// active-high, so "undriven" equals "released".
+// active-high, so "undriven" equals "released". That holds only if nothing
+// pulls the lock nets up while the pin floats; this has not been checked
+// against a schematic of either board.
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "Hardware.h"
@@ -61,6 +64,12 @@ class VirtualBoard {
   // interrupt and the V2 deadline backstop do (REG_WRITE / GPOC).
   void registerWrite(uint8_t pin, bool high);
 
+  // Runs once, just before the next write of the active level to lock pin
+  // A takes effect: the moment between a firmware check and its lock write.
+  void beforeNextEngagingWrite(std::function<void()> hook) {
+    beforeEngagingWrite_ = std::move(hook);
+  }
+
   // Stub entry points.
   void pinMode(uint8_t pin, uint8_t mode);
   void digitalWrite(uint8_t pin, uint8_t value);
@@ -93,6 +102,7 @@ class VirtualBoard {
  private:
   bool isLockPin(uint8_t pin) const;
   void recordOutputs();
+  void runEngagingWriteHook(uint8_t pin, bool high);
 
   uint64_t nowMs_ = 0;
   uint64_t bootAtMs_ = 0;
@@ -105,6 +115,7 @@ class VirtualBoard {
   bool lastEngaged_ = false;
   uint32_t activeOutputEnables_ = 0;
   uint32_t ignoredWrites_ = 0;
+  std::function<void()> beforeEngagingWrite_;
 };
 
 // The board the stubs act on. Set by VirtualTimer.

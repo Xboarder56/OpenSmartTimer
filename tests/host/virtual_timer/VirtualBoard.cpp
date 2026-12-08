@@ -62,6 +62,16 @@ void VirtualBoard::powerOn() {
   recordOutputs();
 }
 
+void VirtualBoard::runEngagingWriteHook(uint8_t pin, bool high) {
+  if (!beforeEngagingWrite_ || pin != Hardware::kLockPinA ||
+      high != Hardware::kLockActiveHigh) {
+    return;
+  }
+  const std::function<void()> hook = std::move(beforeEngagingWrite_);
+  beforeEngagingWrite_ = nullptr;
+  hook();
+}
+
 void VirtualBoard::registerWrite(uint8_t pin, bool high) {
   latch_.at(pin) = high ? HIGH : LOW;
   recordOutputs();
@@ -87,6 +97,7 @@ void VirtualBoard::digitalWrite(uint8_t pin, uint8_t value) {
     return;
   }
 #endif
+  runEngagingWriteHook(pin, value == HIGH);
   latch_.at(pin) = value;
   recordOutputs();
 }
@@ -97,6 +108,7 @@ int VirtualBoard::digitalRead(uint8_t pin) const {
 }
 
 void VirtualBoard::gpioSetLevel(uint8_t pin, uint32_t level) {
+  runEngagingWriteHook(pin, level != 0);
   latch_.at(pin) = level ? HIGH : LOW;
   recordOutputs();
 }

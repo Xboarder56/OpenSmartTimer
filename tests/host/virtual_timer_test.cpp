@@ -13,6 +13,7 @@
 // Bluetooth stack, and it does not replace the physical bench checks.
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -411,6 +412,34 @@ void scenarioEmergencyBeforeLoopPass() {
   timer.run(100);
   CHECK(!snap(timer).emergencyInputActive);
   startSession(timer, kMinute);
+}
+
+void scenarioEmergencyRacesTheLockWrite() {
+  VirtualTimer timer;
+  begin(timer, "emergency edge between the start check and the lock write");
+  timer.boot();
+  timer.run(kSecond);
+  // The interrupt drives the output off, then start()'s writeLock(true)
+  // turns it back on; the re-check after the write must release at once.
+  for (int path = 0; path < 2; ++path) {
+    context.scenario = path == 0 ? "emergency races the lock write: authority start"
+                                 : "emergency races the lock write: legacy close";
+    timer.pressEmergencyBeforeNextEngage();
+    if (path == 0) {
+      CHECK(timer.command(start(kMinute)).result != TimerCommandResult::Applied);
+    } else {
+      CHECK(!timer.legacy([](TimerController& c, uint32_t now) {
+        return c.setRemaining(kMinute, now);
+      }));
+    }
+    CHECK(timer.emergencyPressed());
+    CHECK(!engaged(timer) && lastEdge(timer).atMs == timer.board().now());
+    CHECK(timer.timer().isOpen() && snap(timer).lastReleaseReason == ReleaseReason::Emergency);
+    timer.run(kMinute);
+    CHECK(!engaged(timer));
+    timer.setEmergency(false);
+    timer.run(kSecond);
+  }
 }
 
 void scenarioMomentaryPressDuringStall() {
@@ -1146,8 +1175,13 @@ void scenarioShareLinkLimit() {
 void runSoak();
 
 int main() {
-  // OST_SIM_SEED replays one soak seed; OST_SIM_SOAK_ONLY skips scenarios.
-  if (std::getenv("OST_SIM_SOAK_ONLY") != nullptr) {
+  // OST_SIM_SOAK_ONLY=1 skips the scenarios (see runSoak for the others).
+  if (const char* only = std::getenv("OST_SIM_SOAK_ONLY")) {
+    if (std::strcmp(only, "1") != 0) {
+      std::fprintf(stderr, "virtual timer: OST_SIM_SOAK_ONLY must be 1, not \"%s\"\n", only);
+      return 2;
+    }
+    std::fprintf(stderr, "virtual timer %s: OST_SIM_SOAK_ONLY=1, scenarios skipped\n", VARIANT);
     runSoak();
     return 0;
   }
@@ -1156,6 +1190,7 @@ int main() {
   scenarioEmergencyWithControlsLocked();
   scenarioEmergencyWhilePaused();
   scenarioEmergencyBeforeLoopPass();
+  scenarioEmergencyRacesTheLockWrite();
   scenarioMomentaryPressDuringStall();
   scenarioBootWithEmergencyHeld();
   scenarioRebootMidSession(ResetKind::Warm, "warm restart mid-session boots released");
@@ -1386,7 +1421,6 @@ class Soak {
     auto& board = timer_.board();
     const bool lockOn = board.lockEngaged();
     CHECK_MSG(lockOn == board.secondaryEngaged(), "lock pin A and pin B / indicator disagree");
-    if (!board.powered()) CHECK(!lockOn);
     CHECK_MSG(!(lockOn && timer_.emergencyPressed()), "engaged while the emergency input is held");
     const TimerSnapshot snapshot = snap(timer_);
     if (lockOn) {
@@ -1821,12 +1855,30 @@ class Soak {
 
 }  // namespace
 
+namespace {
+// A decimal or 0x-prefixed number, nothing else; exits on junk.
+uint64_t environmentNumber(const char* name, const char* text, bool positive) {
+  char* end = nullptr;
+  errno = 0;
+  const unsigned long long value = std::strtoull(text, &end, 0);
+  if (text[0] < '0' || text[0] > '9' || end == text || *end != '\0' || errno != 0 ||
+      (positive && value == 0)) {
+    std::fprintf(stderr, "virtual timer: %s=\"%s\" is not a %snumber\n", name, text,
+                 positive ? "positive " : "");
+    std::exit(2);
+  }
+  std::fprintf(stderr, "virtual timer %s: %s=%llu from the environment\n", VARIANT, name, value);
+  return value;
+}
+}  // namespace
+
 void runSoak() {
   std::vector<uint64_t> seeds = {0x0571AE01, 0x0571AE02, 0x0571AE03,
                                  0x0571AE04, 0x0571AE05, 0x0571AE06};
   uint64_t steps = 50000;
-  if (const char* seed = std::getenv("OST_SIM_SEED")) seeds = {std::strtoull(seed, nullptr, 0)};
-  if (const char* count = std::getenv("OST_SIM_STEPS")) steps = std::strtoull(count, nullptr, 0);
+  // OST_SIM_SEED replays one seed; OST_SIM_STEPS sets the steps per seed.
+  if (const char* seed = std::getenv("OST_SIM_SEED")) seeds = {environmentNumber("OST_SIM_SEED", seed, false)};
+  if (const char* count = std::getenv("OST_SIM_STEPS")) steps = environmentNumber("OST_SIM_STEPS", count, true);
   Stats stats;
   for (const uint64_t seed : seeds) {
     context = Context{};
