@@ -77,6 +77,13 @@ dependency lock, and resulting archive. `builder.patch`,
 `arduino-component.patch`, `defconfig.opensmarttimer`, and
 `dependencies.lock` are all build inputs and must be reviewed together.
 
+The component manager honors `dependencies.lock` only while its
+`manifest_hash` matches the builder's manifests; otherwise it silently
+re-resolves against the live registry, so a newly published component changes
+the framework. After an intentional profile change, copy the built
+`.framework/esp32c3-libs/esp32c3/dependencies.lock` over this input; a
+repository test checks that it hashes to `dependencies_lock_sha256`.
+
 ## Build and verify
 
 Docker is required for a clean framework build:
