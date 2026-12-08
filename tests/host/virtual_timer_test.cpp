@@ -1029,13 +1029,13 @@ void scenarioOverdueCommand() {
   expect(timer.command(adjust(kMinute)), TimerCommandResult::InvalidState, false);
   expectReleasedByCommand(timer);
 
-  // The legacy /setMagnetLock close route calls setRemaining() directly with
-  // millis(); its HTTP handler is not host-built, so call it as it does.
   context.scenario = "overdue Release through the authority";
   overdueSession(timer, late);
   expect(timer.command(simple(TimerCommandOp::Release)), TimerCommandResult::Applied, false);
   expectReleasedByCommand(timer);
 
+  // The legacy /setMagnetLock close route calls setRemaining() directly with
+  // millis(); its HTTP handler is not host-built, so call it as it does.
   context.scenario = "overdue setRemaining (legacy close route) releases";
   overdueSession(timer, late);
   CHECK(!timer.timer().setRemaining(kMinute, timer.board().millis()));

@@ -74,8 +74,14 @@ struct TimerCommandOutcome {
 // transition gate; this class owns everything that decides whether a
 // requested timer change is allowed and applies it. Checks run in one order:
 //
+//   0. settle: a session whose deadline or hold limit has passed is released
+//      now, before any check
 //   1. parameters (range and shape)
 //   2. boot precondition, then session precondition
+//   2a. session released by step 0 -> Release is Applied (changed=false), as
+//       on an open timer; every other op, Start and Identify included, is
+//       InvalidState (changed=false), ahead of the no-op, ControlDisabled and
+//       controls-lock answers below
 //   3. requested state already true -> accepted no-op (changed=false)
 //   3a. pause or control lock switched off by the owner
 //   4. software controls lock

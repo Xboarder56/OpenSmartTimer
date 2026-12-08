@@ -176,6 +176,18 @@ GPIO_WRITES = (
 UPDATE = 'tests/host/virtual_timer/VirtualTimer.cpp and this test'
 
 
+def bluetooth_clock_problem(source):
+    """Why processControlCommand() does not run at the current millis(), or None."""
+    body = normalize(block(clean(source), r'void BluetoothApplication::processControlCommand\('))
+    fresh = body.find('nowMs = millis();')
+    execute = body.find('controlProtocol_.execute( frame, authorized, nowMs,')
+    if fresh == -1 or execute == -1 or fresh > execute:
+        return f'processControlCommand() no longer reads millis() before execute(); update {UPDATE}'
+    if len(re.findall(r'\bnowMs\s*[-+*/|&^]?=(?!=)', body)) != 1:
+        return 'nowMs is reassigned again before use'
+    return None
+
+
 class VirtualTimerMirror(unittest.TestCase):
     FILES = ('src/main.cpp', 'src/DeadlineBackstop.cpp', 'src/BluetoothApplication.cpp',
              'src/WebApi.cpp')
@@ -262,15 +274,16 @@ class VirtualTimerMirror(unittest.TestCase):
         # loop()'s nowMs predates the web loop; a Bluetooth command must run
         # at the current millis(), as VirtualTimer::ble() does, or settleDue()
         # cannot see a deadline that passed meanwhile.
-        source = clean(self.raw['src/BluetoothApplication.cpp'])
-        body = normalize(block(source, r'void BluetoothApplication::processControlCommand\('))
-        fresh = body.find('nowMs = millis();')
-        execute = body.find('controlProtocol_.execute( frame, authorized, nowMs,')
-        self.assertTrue(fresh != -1 and execute != -1 and fresh < execute,
-                        'processControlCommand() no longer reads millis() before execute(); '
-                        f'update {UPDATE}')
-        self.assertEqual(len(re.findall(r'\bnowMs\s*[-+*/|&^]?=(?!=)', body)), 1,
-                         'nowMs is reassigned again before use')
+        self.assertIsNone(bluetooth_clock_problem(self.raw['src/BluetoothApplication.cpp']))
+
+    def test_bluetooth_clock_check_ignores_dead_code(self):
+        source = self.raw['src/BluetoothApplication.cpp']
+        line = '  nowMs = millis();\n'
+        self.assertEqual(source.count(line), 1)
+        for hidden in ('#if 0\n' + line + '#endif\n', '  // nowMs = millis();\n',
+                       '  /* nowMs = millis(); */\n'):
+            with self.subTest(hidden):
+                self.assertIsNotNone(bluetooth_clock_problem(source.replace(line, hidden)))
 
     def test_harness_uses_the_same_constants(self):
         harness = (ROOT / 'tests/host/virtual_timer/VirtualTimer.h').read_text(encoding='utf-8')
