@@ -130,8 +130,10 @@ class TimerController {
   bool holdLimitFirst() const;
   // Arm the deadline backstop for the next timed release, or cancel it.
   void armBackstop();
-  // Before a command: if the backstop opened the lock, record that release.
-  void settleBackstop(uint32_t nowMs);
+  // Before every command: release whatever tick() would release at nowMs (an
+  // expired deadline or hold limit, or a backstop that already opened the
+  // lock). True when that released the session.
+  bool settleDue(uint32_t nowMs);
 
   TimerState state_ = TimerState::Open;
   uint32_t deadlineMs_ = 0;

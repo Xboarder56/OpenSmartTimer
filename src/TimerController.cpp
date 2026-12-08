@@ -52,8 +52,13 @@ bool TimerController::holdLimitFirst() const {
           static_cast<int32_t>(holdLimitMs_ - deadlineMs_) < 0);
 }
 
-void TimerController::settleBackstop(uint32_t nowMs) {
-  if (DeadlineBackstop::fired()) tick(nowMs);
+bool TimerController::settleDue(uint32_t nowMs) {
+  // A command can arrive after a deadline or hold limit but before the loop's
+  // tick() (a slow handler, or V2's backstop grace). That session has expired:
+  // no command may extend, lock or re-arm it.
+  const bool active = state_ != TimerState::Open;
+  tick(nowMs);
+  return active && state_ == TimerState::Open;
 }
 
 void TimerController::armBackstop() {
@@ -97,7 +102,7 @@ bool TimerController::emergencyInputActive() const {
 }
 
 bool TimerController::start(uint32_t durationMs, uint32_t nowMs) {
-  if (state_ != TimerState::Open || durationMs == 0 ||
+  if (settleDue(nowMs) || state_ != TimerState::Open || durationMs == 0 ||
       durationMs > Hardware::kMaximumDurationMs || emergencyInputActive()) {
     return false;
   }
@@ -127,12 +132,8 @@ bool TimerController::start(uint32_t durationMs, uint32_t nowMs) {
 }
 
 bool TimerController::setRemaining(uint32_t durationMs, uint32_t nowMs) {
-  settleBackstop(nowMs);
-  // A deadline that has passed before tick() ran is an expiry, as in pause():
-  // release instead of setting a new deadline.
-  if (state_ == TimerState::Running && remainingAt(nowMs) == 0) {
-    release(ReleaseReason::Expired, nowMs);
-    return false;
+  if (settleDue(nowMs)) {
+    return false;  // not restarted below as if it had been open
   }
   if (durationMs == 0 || durationMs > Hardware::kMaximumDurationMs || sealed_ ||
       emergencyInputActive()) {
@@ -154,7 +155,7 @@ bool TimerController::setRemaining(uint32_t durationMs, uint32_t nowMs) {
 }
 
 bool TimerController::stop(bool physicalEmergency, uint32_t nowMs) {
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (state_ == TimerState::Open) {
     return true;
   }
@@ -169,7 +170,7 @@ bool TimerController::stop(bool physicalEmergency, uint32_t nowMs) {
 bool TimerController::pause(uint32_t nowMs) {
   // The owner's switches are enforced here too, so legacy routes that call
   // the controller directly cannot bypass them.
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (state_ != TimerState::Running || sealed_ || !pauseAllowed_) {
     return false;
   }
@@ -186,7 +187,7 @@ bool TimerController::pause(uint32_t nowMs) {
 }
 
 bool TimerController::resume(uint32_t nowMs) {
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (state_ != TimerState::Paused || sealed_ || pausedRemainingMs_ == 0 ||
       emergencyInputActive()) {
     return false;
@@ -201,12 +202,7 @@ bool TimerController::resume(uint32_t nowMs) {
 }
 
 bool TimerController::adjust(int32_t deltaMs, uint32_t nowMs) {
-  settleBackstop(nowMs);
-  // As in setRemaining(): an overdue session is released, never extended.
-  if (state_ == TimerState::Running && remainingAt(nowMs) == 0) {
-    release(ReleaseReason::Expired, nowMs);
-    return false;
-  }
+  settleDue(nowMs);
   if (state_ == TimerState::Open || sealed_) {
     return false;
   }
@@ -246,7 +242,7 @@ bool TimerController::adjust(int32_t deltaMs, uint32_t nowMs) {
 bool TimerController::setSealed(bool sealed, uint32_t nowMs) {
   // Sealing is intentionally one-way for the current session. Expiry or the
   // physical emergency release clears it as part of release().
-  settleBackstop(nowMs);
+  settleDue(nowMs);
   if (!sealed || state_ != TimerState::Running || sealed_ || !sealAllowed_) {
     return false;
   }

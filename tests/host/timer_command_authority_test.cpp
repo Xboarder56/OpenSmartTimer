@@ -374,6 +374,43 @@ int main() {
            TimerCommandResult::InvalidState);
     assert(overdueTimer.isOpen() &&
            overdueTimer.snapshot(4000).lastReleaseReason == ReleaseReason::Expired);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 4000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::LockControls), 4500),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 6000),
+           TimerCommandResult::InvalidState);  // still running: locked, overdue
+    overdueTimer.tick(6000);
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 6000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::LockControls), 7000),
+           TimerCommandResult::InvalidState);
+    assert(overdueTimer.isOpen() && !overdueTimer.snapshot(7000).sealed &&
+           overdueTimer.snapshot(7000).lastReleaseReason == ReleaseReason::Expired);
+    // Release finds it expired: applied (the lock is off), reason Expired.
+    expect(overdue.execute(command(TimerCommandOp::Start, 1000), 8000),
+           TimerCommandResult::Applied, true);
+    expect(overdue.execute(command(TimerCommandOp::Release), 9500),
+           TimerCommandResult::Applied, true);
+    assert(overdueTimer.isOpen() &&
+           overdueTimer.snapshot(9500).lastReleaseReason == ReleaseReason::Expired);
+
+    // Two share links: link A's 5 s limit has passed when link B (1 h) sends
+    // Pause or Adjust before the loop ran. A's limit releases the session;
+    // B's command is not applied and cannot carry a later limit.
+    for (const TimerCommandOp op : {TimerCommandOp::Pause, TimerCommandOp::Adjust,
+                                    TimerCommandOp::LockControls}) {
+      expect(overdue.execute(command(TimerCommandOp::Start, 600000), 10000),
+             TimerCommandResult::Applied, true);
+      overdueTimer.limitHoldUntil(15000);  // as TimerAuthorityControl does
+      TimerCommand linkB = command(op, op == TimerCommandOp::Adjust ? 1000 : 0);
+      linkB.maxHoldMs = 3600000;
+      expect(overdue.execute(linkB, 15100), TimerCommandResult::InvalidState);
+      assert(overdueTimer.isOpen() && !overdueTimer.snapshot(15100).holdLimited);
+      assert(overdueTimer.snapshot(15100).lastReleaseReason ==
+             ReleaseReason::ShareLinkExpired);
+    }
+
     // Rules that refuse before the timer is asked still never extend it; the
     // next loop pass releases it.
     expect(overdue.execute(command(TimerCommandOp::Start, 1000), 5000),
