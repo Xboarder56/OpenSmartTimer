@@ -28,6 +28,9 @@ void TimerCommandAuthority::begin(uint32_t bootId) { bootId_ = bootId; }
 
 TimerCommandOutcome TimerCommandAuthority::execute(const TimerCommand& command,
                                                    uint32_t nowMs) {
+  // Answer from the settled state: a session whose deadline or hold limit
+  // has passed is released before anything else, whatever the command.
+  const bool expired = timer_.settleDue(nowMs);
   TimerCommandResult failure = TimerCommandResult::Applied;
   if (!validParameters(command, failure)) {
     return {failure, false};
@@ -46,6 +49,9 @@ TimerCommandOutcome TimerCommandAuthority::execute(const TimerCommand& command,
     return {TimerCommandResult::StaleSession, false};
   }
 
+  if (expired && command.op != TimerCommandOp::Release) {
+    return {TimerCommandResult::InvalidState, false};
+  }
   const TimerSnapshot before = timer_.snapshot(nowMs);
   switch (command.op) {
     case TimerCommandOp::Start:

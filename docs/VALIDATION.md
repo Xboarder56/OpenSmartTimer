@@ -12,6 +12,8 @@ Install the locked dependencies described in [test setup](../tests/README.md), t
 
 The runner covers the shared controller on both hardware profiles, command authority, local API schemas, Bluetooth protocol, browser behavior and loopback preview integration. Use `host`, `web` or `integration` for individual groups. These tests do not flash hardware.
 
+The host group includes a virtual timer: the real timer controller and shared command authority, plus the V2 Bluetooth and relay command parsers, running on a simulated board for both models. It checks the recorded lock-output levels through expiry, emergency presses, resets, power loss, duration limits, loop stalls and the 32-bit clock wrap. A seeded soak covers thousands of simulated days. Commands reach it through the same paths the firmware uses. The legacy HTTP routes that call the timer directly are reproduced by hand; a source check confirms each route still makes the same timer calls. It shows that, in simulation, the timer rules and their callers release the output when they should. It does not test the shipped image, the SDK, Wi-Fi or Bluetooth radios, the HTTP handlers themselves, interrupt timing, or the electrical and mechanical release. Parts of the startup code and the V2 deadline backstop are copies checked against the firmware source, not the firmware itself, and the check that nothing else drives a lock output is a text scan of `main.cpp` only. It does not replace the physical emergency check. [Test setup](../tests/README.md#virtual-timer) lists what it models.
+
 Relay checks have separate locked dependencies and include Python, Node and C++ interoperability tests, authenticated-channel rejection cases and browser checks. Follow [relay test setup](../relay/tests/README.md). The disposable HTTPS stack exercises the relay, mock timers and control page; it does not verify physical timer behavior or production hosting isolation.
 
 ## Firmware image checks
@@ -42,7 +44,7 @@ Optional transport checks are documented alongside their tools: [relay hardware 
 
 ## Evidence and limits
 
-[Qualification records](qualification/README.md) bind reported checks to a source identity and exact image size, CRC32, SHA-256 and build ID. A different binary or physical unit requires its own verification; a version string or build ID alone cannot establish byte identity.
+[Qualification records](qualification/README.md) bind reported checks to a source identity and exact image size, CRC32, SHA-256 and build ID. A different binary or physical unit requires its own verification; a version string or build ID alone cannot establish byte identity. A check whose inputs did not change may be [carried forward](qualification/README.md#carrying-a-check-forward) from an earlier tagged release; the physical emergency check never is.
 
 The full `./scripts/check_release.sh` gate also checks these records against staged artifacts and reports incomplete qualification as a failure. Automated checks cannot observe the physical bench. Keep generated reports and credential-bearing captures outside source control.
 

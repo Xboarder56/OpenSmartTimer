@@ -325,6 +325,14 @@ state is already true, locked controls, timer state, emergency input, then the
 REST keeps its endpoint-specific codes, for example `pause_not_allowed` for
 both a locked and an open timer.
 
+A session whose deadline or share-link limit has passed is released before
+these rules run, even if the timer had not yet recorded it. After the
+parameter, boot and session checks, a release then succeeds with
+`changed=false`, as on an open timer. Any other mutation is refused as an
+invalid state (`timer_active` for start, `<action>_not_allowed` otherwise),
+even where it would have been a no-op or refused as switched off; its `state`
+field reports `open`.
+
 Active-session mutations also accept optional `if_session_id`. If it does not match the current `session_id`, the request returns `409 stale_session`. This prevents a delayed pause, adjustment, release, resume, or control-lock request intended for an older timer from changing a newer one. Check an exact operation-ID replay before the session precondition so retrying a response lost just before a session ended still produces an unambiguous duplicate result.
 
 ### Start a fixed duration
@@ -1493,7 +1501,7 @@ the person approved; if the site now offers a different one, the download stops.
 
 ```sh
 curl -X POST -H 'Content-Type: application/json' \
-  -d '{"release_version":"1.0.0-rc.3"}' http://smarttimer.local/api/v1/ota/download
+  -d '{"release_version":"1.0.0"}' http://smarttimer.local/api/v1/ota/download
 ```
 
 `202 {"started":true}` means the download is running; follow `ota_download` in

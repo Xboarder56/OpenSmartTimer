@@ -1547,6 +1547,9 @@ void BluetoothApplication::processControlCommand(uint32_t nowMs,
   pendingControlAuthorized_ = false;
   pendingControlConnectionHandle_ = BLE_HS_CONN_HANDLE_NONE;
   portEXIT_CRITICAL(&controlMux_);
+  // loop()'s nowMs predates the web loop. The command must see the current
+  // time, or a deadline that passed meanwhile is not settled.
+  nowMs = millis();
 
   authorized = authorized && connected_ && connHandle == connectionHandle_ &&
       controlAuthenticated_ && generation == authorizationGeneration_ &&

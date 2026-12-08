@@ -1,0 +1,161 @@
+{
+  "comment": [
+    "Which changed paths stop a qualification check from carrying forward from an earlier release.",
+    "Each changed path is classified in this order: 'global' blocks every check; a 'scoped' rule blocks only its checks; 'exempt' blocks nothing; any other path blocks every check.",
+    "Patterns are fnmatch globs on the full repository path, and '*' also matches '/'.",
+    "Firmware inputs are all global: a change to any of them can reach any check, so firmware carries are all or nothing.",
+    "A carry is judged against this map at the source and at the earlier release, and blocked if either map blocks it; a path is exempt only if every map exempts it.",
+    "required_for_stable: checks a stable release needs passed or carried; the others are optional, must still be recorded and may never be failed.",
+    "action_pins: in these workflows only the commit SHA (and its comment) of a pinned 'uses:' action may change.",
+    "version_files: a difference made only of one whole line, prefix + version + suffix taken literally, found exactly 'count' times on both sides, is not a change.",
+    "verify_qualification.py and this file decide carries but are not inputs, so the verifier never counts them."
+  ],
+  "required_for_stable": {
+    "ESP8266": [
+      "rest_sse",
+      "signed_http_ota",
+      "mixed_transport_soak",
+      "physical_safety"
+    ],
+    "ESP32-C3": [
+      "rest_sse",
+      "signed_http_ota",
+      "mixed_transport_soak",
+      "physical_safety",
+      "relay_qualification"
+    ],
+    "release": []
+  },
+  "global": [
+    "platformio.ini",
+    "src/*",
+    "include/*",
+    "web/*",
+    "framework/esp32c3/lock.json",
+    "scripts/build/*",
+    "scripts/build_firmware.sh",
+    "scripts/build_framework_esp32c3.sh",
+    "scripts/framework/*",
+    "boards/*",
+    "lib/*",
+    "*.csv",
+    "*.ld",
+    ".github/workflows/ci.yml"
+  ],
+  "scoped": [
+    {
+      "paths": [
+        "relay/*",
+        ".dockerignore",
+        "LICENSE",
+        "LICENSE-ESPRESSIF-EXCEPTION",
+        "NOTICE",
+        "THIRD_PARTY_NOTICES.md",
+        "third-party/*"
+      ],
+      "except": [
+        "relay/tests/*",
+        "relay/tools/*"
+      ],
+      "checks": [
+        "relay_qualification",
+        "mixed_transport_soak"
+      ]
+    },
+    {
+      "paths": [
+        "bluetooth-app/*"
+      ],
+      "checks": [
+        "bluetooth_approval_recovery",
+        "signed_bluetooth_ota",
+        "companion_phone_pwa",
+        "mixed_transport_soak"
+      ]
+    },
+    {
+      "paths": [
+        "pages/*",
+        ".github/workflows/pages.yml"
+      ],
+      "checks": [
+        "companion_phone_pwa",
+        "signed_http_ota",
+        "ota_recovery_vendor_rollback",
+        "signed_bluetooth_ota"
+      ]
+    },
+    {
+      "paths": [
+        "scripts/release/*",
+        ".github/workflows/release.yml"
+      ],
+      "except": [
+        "scripts/release/verify_qualification.py",
+        "scripts/release/qualification_impact.json"
+      ],
+      "checks": [
+        "signed_http_ota",
+        "ota_recovery_vendor_rollback",
+        "signed_bluetooth_ota"
+      ]
+    },
+    {
+      "paths": [
+        "requirements-dev.in",
+        "requirements-dev.txt"
+      ],
+      "checks": [
+        "signed_http_ota",
+        "ota_recovery_vendor_rollback",
+        "signed_bluetooth_ota",
+        "companion_phone_pwa"
+      ]
+    }
+  ],
+  "exempt": [
+    "docs/*",
+    "tests/*",
+    "relay/tests/*",
+    "tools/*",
+    "relay/tools/*",
+    "images/*",
+    "examples/*",
+    "*.md",
+    ".github/ISSUE_TEMPLATE/*",
+    ".github/dependabot.yml",
+    "framework/esp32c3/*"
+  ],
+  "action_pins": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/pages.yml",
+    ".github/workflows/release.yml"
+  ],
+  "version_files": {
+    "platformio.ini": {
+      "prefix": "firmware_version = ",
+      "suffix": "",
+      "count": 1
+    },
+    "relay/pyproject.toml": {
+      "prefix": "version = \"",
+      "suffix": "\"",
+      "count": 1
+    },
+    "relay/src/ostrelay/__init__.py": {
+      "prefix": "__version__ = \"",
+      "suffix": "\"",
+      "count": 1
+    },
+    "relay/docker-compose.yml": {
+      "prefix": "    image: ostrelay:",
+      "suffix": "",
+      "count": 1
+    },
+    "relay/tests/compose.yml": {
+      "prefix": "    image: ostrelay-test:",
+      "suffix": "",
+      "count": 1
+    }
+  }
+}

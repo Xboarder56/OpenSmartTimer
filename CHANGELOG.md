@@ -2,6 +2,26 @@
 
 User-facing changes to OpenSmartTimer firmware, its browser apps and the relay. Versions follow `firmware_version` in `platformio.ini`. An **Unreleased** label identifies changes that have not been published.
 
+## [1.0.0] - Unreleased
+
+The first stable release of OpenSmartTimer, for the MagBound Smart Timer V1 and V2. It includes everything from the 1.0.0 release candidates.
+
+Read the [safety, warranty and liability notice](SAFETY.md) before installing. This firmware controls a physical lock that can restrain a person. It is provided as is, without warranty of any kind; you install and use it at your own risk. Power the timer from a battery only, never from a wall outlet, whenever it controls a lock.
+
+### Timer and lock
+
+- A session now always opens when its time runs out, even if a command arrives at that exact moment. Before, adding time, changing the remaining time, pausing or locking the controls in the fraction of a second between the end of the time and the timer opening could keep the lock closed instead. That command is now refused, the timer opens, and the timer page and apps show it as ended because the time ran out. Opening the timer still works as usual.
+
+### Remote sharing (V2 Smart Timer only, experimental)
+
+- When a share link's time limit runs out, the timer now always opens, even if another link or the owner acts at that moment. Before, a command from a second link, or the owner extending a link, could replace the expired limit and keep the lock closed until the new one.
+- **Recent activity** no longer shows the end of a session as caused by a share link or a Bluetooth app that happened to send a command as the time ran out.
+
+### Known limits
+
+- V2: after long use with Bluetooth on, remote sharing can stay offline while the timer itself works normally, with sharing showing **Waiting for free memory before connecting.** Restart the timer to bring sharing back. The lock, its timing and Bluetooth are not affected.
+- Hardware checks for this release are the maintainer's own bench report on one unit of each model ([docs/qualification](docs/qualification/README.md)). Some situations were not tried on a real timer for this release: reconnecting after the Wi-Fi network goes away, recovering from an interrupted update, recovering Bluetooth pairing, updating over Bluetooth, and installing the Bluetooth app on a phone.
+
 ## [1.0.0-rc.3] - 2026-10-25
 
 ### Firmware updates
