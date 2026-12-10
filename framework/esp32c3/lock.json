@@ -11,8 +11,8 @@
   "tinyusb_commit": "8a78804ff91271fb32008288777fad9fe73f5735",
   "builder_image": "espressif/esp32-arduino-lib-builder@sha256:23d161f96af7de40e62978291f5025db4070b47ac4426c2a4d70a82ed00ff504",
   "source_date_epoch": 1753085401,
-  "package_version": "5.5.0+opensmarttimer.8",
-  "sdkconfig_sha256": "5896b0aefd9b62f05d198945316a405f0be844fd24c7f7cc613c56a956f3fcf6",
+  "package_version": "5.5.0+opensmarttimer.9",
+  "sdkconfig_sha256": "f5ffb2db95539dc87e8e22a05f37d4aa3242e59d3e133589a3f48386be54ebd0",
   "dependencies_lock_sha256": "3a727372f63f8b11da71744f6d093a1651255fc3dd0e316c9c39edc46136c9ab",
-  "archive_sha256": "8145435fa3f0c38a83a934ddc7e34a0a0b82ca3529b6c0922430518860b2c43c"
+  "archive_sha256": "1980d2461a366d8d48a340ba12d2145a32284041ae212501880eb291dd8be1a5"
 }

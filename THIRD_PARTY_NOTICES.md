@@ -21,7 +21,7 @@ component executes on the timer.
 | Arduino ESP8266 core | 3.1.2, PlatformIO package 3.30102.0 / platform 4.2.1 | [LGPL 2.1](third-party/notices/arduino-esp8266/LICENSE) and component notices beneath that directory |
 | ESP8266 vendor SDK | SDK supplied by that pinned core package | [Espressif license](third-party/notices/arduino-esp8266/tools/sdk/License), limited to ESP8266 use; vendor binary source is not supplied |
 | Arduino ESP32 core | 3.3.0, commit 554de56f40e68d591b945bd1a8c931798e8a9167 | [LGPL 2.1](third-party/notices/arduino-esp32/LICENSE.md) and component notices |
-| ESP-IDF and custom C3 profile | IDF 5.5, commit b66b5448e0dfac6be135e6f0ac21010aba231180; profile 5.5.0+opensmarttimer.8 | [IDF/component notices](third-party/notices/esp-idf/); exact profile and archives in [lock.json](framework/esp32c3/lock.json) |
+| ESP-IDF and custom C3 profile | IDF 5.5, commit b66b5448e0dfac6be135e6f0ac21010aba231180; profile 5.5.0+opensmarttimer.9 | [IDF/component notices](third-party/notices/esp-idf/); exact profile and archives in [lock.json](framework/esp32c3/lock.json) |
 | IDF submodules | Eight commits in the inventory | cJSON, Mbed TLS, lwIP, protobuf-c, NimBLE and vendor radio notices |
 | Managed IDF components | mDNS 1.8.2, network_provisioning 1.0.2, esp_diagnostics 1.2.1 | Notices under `third-party/notices/` and hash-pinned source archives |
 | Compiler/runtime inputs | Pinned Xtensa and RISC-V toolchains from the two PlatformIO targets | GNU compiler/runtime notices, including the GCC Runtime Library Exception, under `third-party/notices/` |

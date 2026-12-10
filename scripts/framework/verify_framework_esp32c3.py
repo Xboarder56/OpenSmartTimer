@@ -78,7 +78,7 @@ def main() -> int:
         "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE": "y",
         "CONFIG_APP_ROLLBACK_ENABLE": "y",
         "CONFIG_APP_REPRODUCIBLE_BUILD": "y",
-        "CONFIG_LWIP_IPV6": "y",
+        "CONFIG_LWIP_IPV6": "n",
         "CONFIG_LWIP_PPP_SUPPORT": "n",
         "CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT": "n",
         "CONFIG_ESP_WIFI_FTM_ENABLE": "n",
