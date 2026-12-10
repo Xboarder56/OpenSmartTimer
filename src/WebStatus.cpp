@@ -627,9 +627,15 @@ void WebApplication::sendEvents() {
                          oldest != 0 && after < oldest &&
                          oldest - after > 1;
   String body;
-  // 2800 for 16 events, plus a reported name on each: ,"client":"" and up
-  // to 16 characters (32 only if every one needed escaping; String grows).
-  body.reserve(2800 + 16 * 28);
+  // Measured for 16 events with a 16-character reported name on each: about
+  // 3.9 KB on V2 and 3.2 KB on V1. A name that needs escaping adds up to 16
+  // more bytes per event. Reserve the worst case once, so the body is not
+  // regrown piece by piece on a fragmented heap.
+#if defined(SMART_TIMER_HARDWARE_V2)
+  body.reserve(4200);
+#else
+  body.reserve(3500);
+#endif
   body = "{\"boot_id\":\"" + currentBootId + "\"";
   body += ",\"oldest_event_id\":" + String(oldest);
   body += ",\"latest_event_id\":" + String(latest);

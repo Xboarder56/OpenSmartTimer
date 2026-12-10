@@ -106,6 +106,14 @@ limit_mutations = [
         'out->max_duration_ms = timer_.maximumDurationMs(); timer_.setMaximumDurationMs(1);'),
 ]
 # Setter calls added to a file outside the allowed call sites.
+def rejected_files(files):
+    try:
+        gate.verify_timer_limits(gate.WEB_SOURCE, gate.RELAY_SOURCE, gate.BLE_MANAGEMENT_SOURCE, files)
+    except RuntimeError:
+        return True
+    return False
+
+
 file_mutations = [
     ('include/relay/TimerAuthorityControl.h', '#pragma once',
      '#pragma once\ninline void lowerLimit(TimerController& t) { t.setMaximumDurationMs(86400000); }'),
@@ -116,7 +124,21 @@ file_mutations = [
      'void WebApplication::sendTimerLimits() {\n  timer_.setMaximumDurationMs(86400000);'),
     ('src/main.cpp', 'timerController.setMaximumDurationMs(deviceConfig.maxDurationMs());',
      'timerController.setMaximumDurationMs(86400000);'),
+    # A space before the parenthesis, or a member pointer, is still a use.
+    ('src/main.cpp', 'void loop() {', 'void loop() {\n  timerController.setMaximumDurationMs (86400000);'),
+    ('include/relay/TimerAuthorityControl.h', '#pragma once',
+     '#pragma once\nconstexpr auto kRaise = &TimerController::setMaximumDurationMs;'),
+    # The record builder is private to DeviceConfig; a second caller there
+    # could write a raised record outside setMaxDurationMs.
+    ('src/DeviceConfig.cpp', 'void DeviceConfig::stageMaxDurationRecord() {',
+     'void DeviceConfig::stageMaxDurationRecord() {\n  createMaxDurationRecord(kMaxDurationCeilingMs);'),
 ]
+# A source of any type that PlatformIO compiles (.ino, .cc, .S) is scanned too.
+for path in ('src/limits.ino', 'src/relay/limits.cc'):
+    files = dict(gate.FIRMWARE_SOURCES)
+    files[path] = 'void raise(TimerController& t) { t.setMaximumDurationMs(86400000); }\n'
+    if not rejected_files(files):
+        raise AssertionError(f'release gate accepted a maximum-length setter in {path}')
 
 
 def rejected(args):

@@ -42,10 +42,10 @@ WEB_MANAGEMENT_SOURCE = (ROOT / "src/WebManagement.cpp").read_text(encoding="utf
 RELAY_SOURCE = "\n".join(path.read_text(encoding="utf-8") for path in sorted((ROOT / "src/relay").glob("*.cpp")))
 # Every firmware source and header, by path, for whole-tree call-site checks.
 FIRMWARE_SOURCES = {
-    path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
+    path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8", errors="replace")
     for folder in ("src", "include")
     for path in sorted((ROOT / folder).rglob("*"))
-    if path.suffix in {".cpp", ".c", ".h", ".hpp", ".inc"}
+    if path.is_file()
 }
 BLE_CONTROL_SOURCE = (ROOT / "src/BleControlProtocol.cpp").read_text(encoding="utf-8")
 TIMER_AUTHORITY_SOURCE = (ROOT / "src/TimerCommandAuthority.cpp").read_text(encoding="utf-8")
@@ -282,13 +282,16 @@ def verify_ble_management(application: str, management: str, protocol: str,
 # setup() applying the saved value at boot, and the one local route (which
 # Bluetooth management reaches through manage()). Nothing else, anywhere in
 # src/ or include/, may call either setter.
+# Every mention by name (calls, declarations, member pointers), per file:
+# (setMaxDurationMs, setMaximumDurationMs, createMaxDurationRecord).
+TIMER_LIMIT_NAMES = ("setMaxDurationMs", "setMaximumDurationMs", "createMaxDurationRecord")
 TIMER_LIMIT_CALLS = {
-    "include/DeviceConfig.h": (1, 0),
-    "src/DeviceConfig.cpp": (1, 0),
-    "include/TimerController.h": (0, 1),
-    "src/TimerController.cpp": (0, 1),
-    "src/main.cpp": (0, 1),
-    "src/WebApi.cpp": (1, 1),
+    "include/DeviceConfig.h": (1, 0, 1),
+    "src/DeviceConfig.cpp": (1, 0, 5),
+    "include/TimerController.h": (0, 1, 0),
+    "src/TimerController.cpp": (0, 1, 0),
+    "src/main.cpp": (0, 1, 0),
+    "src/WebApi.cpp": (1, 1, 0),
 }
 TIMER_LIMIT_OPEN_CHECK = (
     "  if (!timer_.isOpen()) {\n"
@@ -316,9 +319,8 @@ def verify_timer_limits(web: str, relay: str, ble_management: str,
     # raising only with the physical Reset arm (never the saved waiver), and
     # never through the relay.
     for path, text in sources.items():
-        calls = (len(re.findall(r"\bsetMaxDurationMs\(", text)),
-                 len(re.findall(r"\bsetMaximumDurationMs\(", text)))
-        require(calls == TIMER_LIMIT_CALLS.get(path, (0, 0)),
+        calls = tuple(len(re.findall(rf"\b{name}\b", text)) for name in TIMER_LIMIT_NAMES)
+        require(calls == TIMER_LIMIT_CALLS.get(path, (0, 0, 0)),
                 f"the maximum timer length may not be changed from {path}")
     setup = re.search(r"^void setup\(\) \{(.*?)^\}", sources["src/main.cpp"], re.MULTILINE | re.DOTALL)
     require(setup is not None and "timerController.setMaximumDurationMs(deviceConfig.maxDurationMs());" in setup.group(1),

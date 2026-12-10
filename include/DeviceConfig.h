@@ -186,6 +186,7 @@ class DeviceConfig {
   bool saveControls();
   void createUpdatePolicyDefaults();
   void createMaxDurationRecord(uint32_t maxMs);
+  void stageMaxDurationRecord();
   bool commitStorage();
 #if defined(SMART_TIMER_HARDWARE_V2)
   void createBluetoothDefaults();

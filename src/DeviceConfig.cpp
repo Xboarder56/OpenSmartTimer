@@ -479,6 +479,17 @@ bool DeviceConfig::setUpdatesWithoutPress(bool enabled) {
   return false;
 }
 
+void DeviceConfig::stageMaxDurationRecord() {
+  StoredMaxDuration staged = maxDuration_;
+  if (maxDurationRecovered_) {
+    // The saved maximum is still unread. Keep the staged copy detectably
+    // damaged, so a later save of another setting cannot store a clean
+    // one-minute record and lose the report after a restart.
+    staged.checksum ^= 1U;
+  }
+  openSmartTimerStorage.put(kMaxDurationOffset, staged);
+}
+
 void DeviceConfig::recoverMaxDurationFloor() {
   createMaxDurationRecord(kMaxDurationFloorMs);
   maxDurationRecovered_ = true;
@@ -506,8 +517,8 @@ bool DeviceConfig::setMaxDurationMs(uint32_t maxMs) {
     maxDurationUnsaved_ = true;
   } else {
     maxDuration_ = previous;
-    openSmartTimerStorage.put(kMaxDurationOffset, maxDuration_);
   }
+  stageMaxDurationRecord();
   return false;
 }
 
@@ -577,7 +588,7 @@ bool DeviceConfig::factoryReset() {
     // (possibly lower) record stays in memory and staged. On V2 the reset
     // journal finishes the reset, 24 h included, at the next boot.
     maxDuration_ = previousMaxDuration;
-    openSmartTimerStorage.put(kMaxDurationOffset, maxDuration_);
+    stageMaxDurationRecord();
     openSmartTimerStorage.put(0, data_);
     openSmartTimerStorage.put(kIdentityOffset, identity_);
     openSmartTimerStorage.put(kAccessPointOffset, accessPoint_);

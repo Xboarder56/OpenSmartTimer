@@ -259,6 +259,14 @@ int main() {
     assert(!limitCorrupt.setMaxDurationMs(kHour));  // a failed raise is not applied
     assert(limitCorrupt.maxDurationRecovered() && limitCorrupt.maxDurationMs() == 60000);
     fake::failEepromCommit = false;
+    // A later save of another setting stores what the failed saves staged;
+    // the maximum must still read as unread after a restart.
+    assert(limitCorrupt.setSessionControls(false, true) && limitCorrupt.setSessionControls(true, true));
+    {
+      DeviceConfig limitAfterFailedSaves;
+      begin(limitAfterFailedSaves);
+      assert(limitAfterFailedSaves.maxDurationMs() == 60000 && limitAfterFailedSaves.maxDurationRecovered());
+    }
     assert(limitCorrupt.setMaxDurationMs(60000));
     assert(!limitCorrupt.maxDurationRecovered());
     DeviceConfig limitRewritten;
