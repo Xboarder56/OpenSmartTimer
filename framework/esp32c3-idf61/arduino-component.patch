@@ -1,0 +1,37 @@
+diff --git a/idf_component.yml b/idf_component.yml
+index 6eebd53..3cca765 100644
+--- a/idf_component.yml
++++ b/idf_component.yml
+@@ -52,7 +52,7 @@ files:
+ dependencies:
+   idf: ">=5.3,<6.2"
+   espressif/mdns:
+-    version: "^1.11.2"
++    version: "==1.15.1"
+     require: public
+   espressif/esp_modem:
+     version: "^2.0.2"
+diff --git a/libraries/BLE/src/remote/BLERemoteCharacteristic.cpp b/libraries/BLE/src/remote/BLERemoteCharacteristic.cpp
+index 2fd63d2..bccbc68 100644
+--- a/libraries/BLE/src/remote/BLERemoteCharacteristic.cpp
++++ b/libraries/BLE/src/remote/BLERemoteCharacteristic.cpp
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "core/BLEGuards.h"
++#include "esp32-hal-log.h"  // log_w in the !BLE_GATT_CLIENT_SUPPORTED stubs
+ #if BLE_ENABLED
+ 
+ #include "core/BLEBackend.h"
+diff --git a/libraries/BLE/src/remote/BLERemoteDescriptor.cpp b/libraries/BLE/src/remote/BLERemoteDescriptor.cpp
+index d0301e5..dc99b68 100644
+--- a/libraries/BLE/src/remote/BLERemoteDescriptor.cpp
++++ b/libraries/BLE/src/remote/BLERemoteDescriptor.cpp
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "core/BLEGuards.h"
++#include "esp32-hal-log.h"  // log_w in the !BLE_GATT_CLIENT_SUPPORTED stubs
+ #if BLE_ENABLED
+ 
+ #include "core/BLEBackend.h"
