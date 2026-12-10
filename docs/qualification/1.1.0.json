@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "firmware_version": "1.1.0",
-  "recorded_utc": "2026-12-10T09:17:13Z",
+  "recorded_utc": "2026-12-10T19:42:27Z",
   "qualification": "partial",
   "source": null,
   "note": "Provisional: lists the locally built images of this source with every check pending. It is replaced with the CI-built images and the maintainer's bench results before the release is tagged.",
@@ -10,10 +10,10 @@
       "hardware_model": "MagBound Smart Timer V1",
       "chip_family": "ESP8266",
       "file": "OpenSmartTimer-1.1.0-MagBoundV1-ESP8266.bin",
-      "build_id": "ae5520319faa88cf440c5702",
-      "size_bytes": 516480,
-      "crc32": "0bd2e5db",
-      "sha256": "77c0bf58074bdb3693163adbc8f2613bbca953273071858cf72284f78e143318",
+      "build_id": "1ff35fbd9b40eb4050aa62c0",
+      "size_bytes": 522192,
+      "crc32": "6f3ffc71",
+      "sha256": "6b88426540f2691f5c73111bbd326ea87ce1a4c50c75a4f92c756926a0f59c51",
       "checks": {
         "rest_sse": {
           "status": "pending",
@@ -45,10 +45,10 @@
       "hardware_model": "MagBound Smart Timer V2",
       "chip_family": "ESP32-C3",
       "file": "OpenSmartTimer-1.1.0-MagBoundV2-ESP32C3.bin",
-      "build_id": "c851441cfa29ccae9e915900",
-      "size_bytes": 1229680,
-      "crc32": "6bcad273",
-      "sha256": "fa1d8ab71390841f42a0d3296e2336c6e270d18416571e93281cb05381f40e7d",
+      "build_id": "d06f37cc4efab9ef68b63b84",
+      "size_bytes": 1235696,
+      "crc32": "dea3b875",
+      "sha256": "b04d1cc112c04b856fe067e4b347f0cf8327d1ec30f31ef740456e5a5bea8bd8",
       "checks": {
         "rest_sse": {
           "status": "pending",
