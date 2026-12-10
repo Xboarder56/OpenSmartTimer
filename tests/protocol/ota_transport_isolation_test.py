@@ -63,6 +63,7 @@ struct WebApplication {
   bool otaWaiverReachable();
   bool origin = true, fromAccessPoint = false;
   bool sameOrigin() { return origin; }
+  String headerText(const char* name) const { return server_.header(name); }  // a copy, as the firmware reads it
   bool requestFromAccessPoint() { return fromAccessPoint; }
   bool parseOtaMetadata(uint32_t&, uint32_t&) { return true; }
   String requestValue(const char*) const { return signedRequested ? "signature" : ""; }

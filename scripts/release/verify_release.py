@@ -255,9 +255,15 @@ def verify_ble_management(application: str, management: str, protocol: str,
                 f"OTA admission safeguard missing in {route}")
     reachable = method_body(web, "WebApplication::otaWaiverReachable")
     require(all(gate in reachable for gate in (
-        "HttpRequestFields::localHost(server_.header(\"Host\").c_str())", "\"cross-site\"",
+        "HttpRequestFields::localHost(headerText(\"Host\").c_str())", "\"cross-site\"",
         "!requestFromAccessPoint() || network_.accessPointStartedSecured()")),
         "updates without the Reset press must refuse rebinding, cross-site and open-AP requests")
+    # On V1 an absent header's c_str() can still hold the previous request's
+    # Host; the waiver's Host check must read it through its length.
+    require(method_body(web, "WebApplication::headerText").split() ==
+            "return server_.header(name);".split() and
+            "String headerText(const char* name) const;" in WEB_HEADER,
+            "request headers must be read as a String copy (stale Host on V1)")
     settings = method_body(web, "WebApplication::routeOtaSettingsSet")
     require("!timer_.isOpen()" in settings and "!otaArmed(nowMs)" in settings and
             settings.index("!otaArmed(nowMs)") < settings.index("setUpdatesWithoutPress(true)"),

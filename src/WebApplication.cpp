@@ -291,7 +291,7 @@ bool WebApplication::otaUnverifiedPermitted(uint32_t nowMs) {
 // arrive over an open setup network that anyone nearby can join.
 bool WebApplication::otaWaiverReachable() {
   if (capture_ != nullptr) return true;  // an approved, authenticated Bluetooth app
-  if (!HttpRequestFields::localHost(server_.header("Host").c_str())) return false;
+  if (!HttpRequestFields::localHost(headerText("Host").c_str())) return false;
   if (server_.header("Sec-Fetch-Site") == "cross-site") return false;
   return !requestFromAccessPoint() || network_.accessPointStartedSecured();
 }
@@ -601,7 +601,7 @@ void WebApplication::handleOtaUpload() {
     const bool armed = otaPermitted(nowMs);
     const bool unverifiedAllowed = otaUnverifiedPermitted(nowMs);
     const bool trustedHost = requestFromAccessPoint() ||
-                             HttpRequestFields::localHost(server_.header("Host").c_str());
+                             HttpRequestFields::localHost(headerText("Host").c_str());
     otaAllowed_ = trustedHost && sameOrigin() && server_.header("Sec-Fetch-Site") != "cross-site" &&
                   timer_.isOpen() && armed && !bluetoothOtaActive_;
     otaUploadUnverifiedAllowed_ = otaAllowed_ && unverifiedAllowed;

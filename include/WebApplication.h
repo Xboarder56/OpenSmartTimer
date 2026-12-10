@@ -172,6 +172,7 @@ class WebApplication {
   bool parseReleaseMetadata(uint32_t size, uint32_t checksum,
                             ReleaseUpdate::Descriptor& descriptor, bool& signedRelease) const;
   bool sameOrigin() const;
+  String headerText(const char* name) const;
   bool requestFromAccessPoint();
   bool streamFromAccessPoint(WiFiClient& client);
   String requestValue(const String& name) const;

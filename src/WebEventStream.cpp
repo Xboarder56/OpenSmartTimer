@@ -91,7 +91,7 @@ ESP8266WebServer::ClientFuture WebApplication::handleEventStreamHook(
 void WebApplication::handleEventStreamRequest() {
   WiFiClient client = server_.client();
   if (!requestFromAccessPoint() &&
-      !HttpRequestFields::localHost(server_.header("Host").c_str())) {
+      !HttpRequestFields::localHost(headerText("Host").c_str())) {
     rejectEventStream(client, 403, "Forbidden",
         "{\"error\":\"open the timer by its IP address or .local name\",\"code\":\"host_rejected\"}");
     return;

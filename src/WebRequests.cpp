@@ -99,7 +99,7 @@ bool WebApplication::allowRequest(bool mutation, bool interlockOwner) {
   // name as Host. The timer's own access point is exempt, because setup there
   // runs under whatever name the phone's captive-portal check used.
   if (!requestFromAccessPoint() &&
-      !HttpRequestFields::localHost(server_.header("Host").c_str())) {
+      !HttpRequestFields::localHost(headerText("Host").c_str())) {
     sendError(403, "open the timer by its IP address or .local name", "host_rejected");
     return false;
   }
@@ -114,7 +114,7 @@ bool WebApplication::allowRequest(bool mutation, bool interlockOwner) {
   // Optional, unauthenticated and display-only: shown in Recent activity as
   // the name the client reported. An invalid value is ignored, never refused.
   char client[kEventClientSize];
-  HttpRequestFields::clientName(server_.header("X-OST-Client").c_str(), client, sizeof(client));
+  HttpRequestFields::clientName(headerText("X-OST-Client").c_str(), client, sizeof(client));
   timer_.setEventClient(client);
   return validateRequestFields();
 }
@@ -127,6 +127,17 @@ bool WebApplication::requestFromAccessPoint() {
 bool WebApplication::streamFromAccessPoint(WiFiClient& client) {
   const IPAddress accessPoint = WiFi.softAPIP();
   return accessPoint != IPAddress(0, 0, 0, 0) && client.localIP() == accessPoint;
+}
+
+// A collected request header, "" when the request did not send it. Returned
+// by value, and its c_str() is used only within the caller's expression:
+// - the ESP8266 core forgets a header by setting its length to zero without
+//   writing a terminator, so c_str() on its own String can still return the
+//   previous request's text; a copy is terminated at its length;
+// - the ESP32 core returns headers by value, so no reference may outlive
+//   the call that read it.
+String WebApplication::headerText(const char* name) const {
+  return server_.header(name);
 }
 
 bool WebApplication::sameOrigin() const {
