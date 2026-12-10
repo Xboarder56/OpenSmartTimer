@@ -8,6 +8,8 @@ User-facing changes to OpenSmartTimer firmware, its browser apps and the relay. 
 
 - The timer page now takes less space in the firmware, leaving room for future features.
 - New setting under **Firmware**: **Update without pressing Reset**. When it is on, you can install updates from the timer page or the Bluetooth app without pressing Reset first, and the extra warning for firmware the timer does not recognize is skipped. Turning it on needs one Reset press and a confirmation; it then stays on after restarts until you turn it off or reset the timer to factory settings. Leave it off unless you trust everyone on your network and every paired app: while it is on, anyone who can open the timer page, and any paired Bluetooth app, can install any firmware while the timer is unlocked, including firmware that would never open the lock.
+- New setting: **Maximum timer length**, from 1 minute up to 24 hours (the default). The timer then refuses any session longer than that, and any **+** that would take a session past it, whether it comes from the timer page, the Bluetooth app or a share link. You can change it only while the timer is unlocked, and a change never affects a session that is already running. Lowering it saves straight away. Raising it needs a short Reset press on the unlocked timer and a confirmation, and uses up that press, so a firmware update afterwards needs another one. A factory reset sets it back to 24 hours. The Bluetooth app shows the current maximum and can lower it; raising it there also needs the Reset press.
+- **Recent activity** now notes when **Update without pressing Reset** is turned on or off and when the maximum timer length changes. Entries can also show the name an app gave itself when it made a change; that name is reported by the app and is not checked by the timer.
 - The buttons for each paired app under **Bluetooth** (**Save**, **Replace**, **Remove**) now sit in one even row, and **Pair device** spans the full width below the switch.
 
 ### Network (V2 Smart Timer only)
@@ -20,6 +22,9 @@ User-facing changes to OpenSmartTimer firmware, its browser apps and the relay. 
 - **Update without pressing Reset** can only be turned on or off from the timer page, not from the Bluetooth app.
 - While **Update without pressing Reset** is on, an update from the timer's own setup network still needs a Reset press if that network has no password, or if you opened the page from the sign-in screen your phone shows when it joins. Open the timer page through your home Wi-Fi or by its address, or press Reset as before.
 - Turn **Update without pressing Reset** off before installing a version older than 1.1.0. Older versions do not know this setting, so a factory reset done with one installed would leave it on once you update again.
+- Firmware older than 1.1.0 does not know **Maximum timer length** and always allows up to 24 hours. While an older version is installed, the limit does not apply.
+- While **Update without pressing Reset** is on, anyone who can install firmware on the timer could install firmware without this limit. Leave that setting off if you rely on the maximum timer length.
+- If the timer cannot save a lower maximum, it uses the lower value until it restarts and asks you to try again. If it cannot save a higher maximum, the old value stays.
 - The known limits listed for 1.0.0 still apply.
 
 ## [1.0.0] - Unreleased

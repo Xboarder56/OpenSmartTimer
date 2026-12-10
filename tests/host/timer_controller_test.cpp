@@ -644,6 +644,34 @@ int main() {
     assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
   }
 
+  {
+    // Owner maximum timer length at the controller: start and setRemaining
+    // stop at it, lengthening adjustments stop at it, shortening never does,
+    // and a lower setting leaves a running session's time alone.
+    TimerController limited;
+    limited.begin();
+    assert(limited.maximumDurationMs() == Hardware::kMaximumDurationMs);
+    limited.setMaximumDurationMs(120000);
+    assert(!limited.start(120001, 1000) && limited.isOpen());
+    assert(!limited.setRemaining(120001, 1000) && limited.isOpen());
+    assert(limited.start(120000, 1000));
+    assert(!limited.adjust(1, 1000));
+    assert(limited.snapshot(1000).remainingMs == 120000);
+    assert(limited.adjust(-60000, 1000) && limited.snapshot(1000).remainingMs == 60000);
+    assert(!limited.setRemaining(120001, 1000));
+    assert(limited.setRemaining(120000, 1000));
+    assert(limited.stop(false, 2000));
+    // Raised again: a session of the old limit runs on; nothing is shortened.
+    limited.setMaximumDurationMs(Hardware::kMaximumDurationMs);
+    assert(limited.start(3600000, 3000));
+    limited.setMaximumDurationMs(60000);  // the route refuses this while running
+    assert(limited.snapshot(3000).remainingMs == 3600000);
+    assert(!limited.adjust(1000, 3000));
+    assert(limited.adjust(-1000, 3000));
+    limited.tick(3000 + 3600000);
+    assert(limited.isOpen());
+  }
+
   std::cout << "timer safety tests passed\n";
   return 0;
 }

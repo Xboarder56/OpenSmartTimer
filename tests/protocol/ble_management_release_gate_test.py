@@ -60,6 +60,38 @@ for index, old, new in mutations:
         raise AssertionError(f'release gate accepted removed safeguard: {old}')
 print(f'BLE management release policy passed; {len(mutations)} unsafe source mutations rejected')
 
+# Owner maximum timer length: open timer, physical arm for a raise, the arm
+# spent only after a saved raise, and no relay route.
+gate.verify_timer_limits(gate.WEB_SOURCE, gate.RELAY_SOURCE)
+limit_mutations = [
+    (0, 'if (raising && !otaArmed(nowMs)) {', 'if (raising && !otaPermitted(nowMs)) {'),
+    (0, 'if (raising && !otaArmed(nowMs)) {', 'if (false) {'),
+    (0, '  if (!timer_.isOpen()) {\n    sendError(409, "the maximum timer length',
+        '  if (false) {\n    sendError(409, "the maximum timer length'),
+    (0, '    // A saved raise spends the Reset press that allowed it.\n    otaArmedUntilMs_ = 0;\n', ''),
+    (0, '    otaArmedUntilMs_ = 0;\n    otaUnverifiedAllowed_ = false;\n  }\n  if (timer_.maximumDurationMs()',
+        '  }\n  if (timer_.maximumDurationMs()'),
+    (0, '  const bool saved = settings.setMaxDurationMs(requested);',
+        '  otaArmedUntilMs_ = 0;\n  const bool saved = settings.setMaxDurationMs(requested);'),
+    (0, '  const bool raising = requested > settings.maxDurationMs();',
+        '  const bool raising = requested > settings.maxDurationMs();\n  settings.setMaxDurationMs(requested);'),
+    (0, '  timer_.setMaximumDurationMs(settings.maxDurationMs());', '  timer_.setMaximumDurationMs(requested);'),
+    (1, 'out->max_duration_ms = timer_.maximumDurationMs();',
+        'out->max_duration_ms = timer_.maximumDurationMs(); timer_.setMaximumDurationMs(1);'),
+]
+limit_sources = [gate.WEB_SOURCE, gate.RELAY_SOURCE]
+for index, old, new in limit_mutations:
+    assert old in limit_sources[index], old
+    changed = limit_sources.copy()
+    changed[index] = changed[index].replace(old, new)
+    try:
+        gate.verify_timer_limits(*changed)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError(f'release gate accepted unsafe maximum-length change: {new!r}')
+print(f'maximum timer length release policy passed; {len(limit_mutations)} unsafe source mutations rejected')
+
 # The common timer authority now owns the boot/session checks. The release
 # policy must follow that refactor without merely dropping the old safeguards.
 gate.verify_shared_source()

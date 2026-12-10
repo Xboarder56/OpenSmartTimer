@@ -369,7 +369,8 @@ bool BluetoothApplication::begin(uint32_t bootId) {
   capabilitiesFrame_[1] = kOperationCapabilities;
   capabilitiesFrame_[2] = kSecurityCapabilities;
   capabilitiesFrame_[3] = connectionLimit();
-  writeUint32Le(capabilitiesFrame_ + 4, Hardware::kMaximumDurationMs);
+  // The owner's maximum timer length; loop() rewrites it when it changes.
+  writeUint32Le(capabilitiesFrame_ + 4, timer_.maximumDurationMs());
   writeUint32Le(capabilitiesFrame_ + 8, kNotificationRefreshMs);
   writeUint32Le(capabilitiesFrame_ + 12, kPairingWindowMs);
   capabilitiesFrame_[16] = kControlFrameSize;
@@ -471,6 +472,16 @@ void BluetoothApplication::serviceNetworkRecovery() {
 
 void BluetoothApplication::loop(uint32_t nowMs, bool mutationsAllowed) {
   serviceNetworkRecovery();
+  // Keep the advertised maximum in step with the owner's setting. Written
+  // only here, on the loop task; the GATT read copies it under the same lock.
+  const uint32_t maximumMs = timer_.maximumDurationMs();
+  uint8_t encodedMaximum[4];
+  writeUint32Le(encodedMaximum, maximumMs);
+  if (std::memcmp(capabilitiesFrame_ + 4, encodedMaximum, sizeof(encodedMaximum)) != 0) {
+    portENTER_CRITICAL(&frameMux_);
+    std::memcpy(capabilitiesFrame_ + 4, encodedMaximum, sizeof(encodedMaximum));
+    portEXIT_CRITICAL(&frameMux_);
+  }
   if (initialized_ && !enabled_ && releaseStackAtMs_ != 0 && !connected_ &&
       static_cast<int32_t>(nowMs - releaseStackAtMs_) >= 0) {
     releaseStack();
@@ -2152,8 +2163,11 @@ int BluetoothApplication::onGattAccess(uint16_t connHandle,
                : BLE_ATT_ERR_INSUFFICIENT_RES;
   }
   if (ble_uuid_cmp(context->chr->uuid, &kCapabilitiesUuid.u) == 0) {
-    return os_mbuf_append(context->om, capabilitiesFrame_,
-                          sizeof(capabilitiesFrame_)) == 0
+    uint8_t capabilities[sizeof(capabilitiesFrame_)];
+    portENTER_CRITICAL(&frameMux_);
+    memcpy(capabilities, capabilitiesFrame_, sizeof(capabilities));
+    portEXIT_CRITICAL(&frameMux_);
+    return os_mbuf_append(context->om, capabilities, sizeof(capabilities)) == 0
                ? 0
                : BLE_ATT_ERR_INSUFFICIENT_RES;
   }

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xboarder56.github.io/OpenSmartTimer/schemas/local/timer-limits.schema.json",
+  "title": "GET and POST /api/v1/timer/limits",
+  "type": "object",
+  "required": [
+    "max_duration_ms",
+    "min_limit_ms",
+    "ceiling_ms"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "max_duration_ms": {
+      "type": "integer",
+      "minimum": 60000,
+      "maximum": 86400000,
+      "description": "The owner's maximum timer length. Starts and lengthening adjustments past it are refused; shortening never is."
+    },
+    "min_limit_ms": {
+      "type": "integer",
+      "const": 60000,
+      "description": "Shortest maximum the owner can save: one minute."
+    },
+    "ceiling_ms": {
+      "type": "integer",
+      "const": 86400000,
+      "description": "Hardware ceiling (24 hours); the maximum cannot be raised past it."
+    }
+  }
+}

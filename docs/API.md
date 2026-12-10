@@ -135,6 +135,8 @@ checking captured hardware responses.
 | `GET /api/v1/wifi/status` | Detailed station/AP and provisioning state |
 | `GET /api/v1/timer/controls` | Read whether pause and control locking are allowed |
 | `POST /api/v1/timer/controls` | Save `allow_pause` and/or `allow_control_lock` while open |
+| `GET /api/v1/timer/limits` | Read the maximum timer length |
+| `POST /api/v1/timer/limits` | Save `max_duration_ms` while open; raising it uses up a Reset-press arm |
 | `GET /api/v1/wifi/ap` | Read setup-AP identity and security state |
 | `PUT /api/v1/wifi/ap` | Change generated/custom AP name and open/WPA2 security |
 | `POST /api/v1/wifi/configure` | Test and then commit candidate credentials |
@@ -248,6 +250,7 @@ Response fields:
 | `sealed` | `true` when software controls are locked for the session |
 | `pause_allowed` | `false` when the owner has switched pause off; pause then returns `409 control_disabled` (the legacy `/pause` returns `409` with body `failed`) |
 | `control_lock_allowed` | `false` when the owner has switched control locking off; lock-controls then returns `409 control_disabled` (the legacy `/setLockMode` returns `409` with body `failed`) |
+| `max_duration_ms` | The owner's [maximum timer length](#maximum-timer-length): the longest start, and the most time an adjustment may leave. 24 hours unless lowered |
 | `emergency_input_active` | `true` while the physical accessory circuit is asserted; outputs are open and start/resume/positive adjust are blocked |
 | `last_release_reason` | `boot`, `expired`, `user`, `emergency`, `adjusted_to_zero`, or `share_link_expired` (V2 relay: the share link holding the session expired) |
 | `share_link_limit_ms` | `null`, or ms until the timer opens by itself because the share link that started, extended, paused or sealed this session expires (V2 relay) |
@@ -366,7 +369,7 @@ curl -X POST -H 'Content-Type: application/json' \
   http://smarttimer.local/api/v1/timer/start
 ```
 
-The timer must be open and `emergency_input_active` must be `false`. A second start does not replace or shorten an active timer; it returns `409 timer_active`. A held emergency input returns:
+The duration must be from 1 ms up to the [maximum timer length](#maximum-timer-length) (`max_duration_ms` in the status; 24 hours unless the owner lowered it), otherwise the start returns `400 invalid_duration`. The timer must be open and `emergency_input_active` must be `false`. A second start does not replace or shorten an active timer; it returns `409 timer_active`. A held emergency input returns:
 
 ```json
 {
@@ -386,7 +389,7 @@ curl -X POST -H 'Content-Type: application/json' \
   http://smarttimer.local/api/v1/timer/start
 ```
 
-Both values are required, the minimum must be nonzero, the maximum must not be less than the minimum, and the maximum cannot exceed 24 hours.
+Both values are required, the minimum must be nonzero, the maximum must not be less than the minimum, and the maximum cannot exceed the [maximum timer length](#maximum-timer-length) (24 hours unless the owner lowered it).
 
 ### Pause and resume
 
@@ -416,7 +419,7 @@ curl -X POST -H 'Content-Type: application/json' \
   http://smarttimer.local/api/v1/timer/adjust
 ```
 
-An adjustment that reaches zero opens the timer. An adjustment that would leave more than 24 hours remaining is rejected with `409 maximum_duration_reached`; the bundled UI displays a prominent maximum-duration notice. Adjustment is unavailable after controls are locked. A positive adjustment while the emergency input is asserted returns `409 emergency_input_active`; a negative adjustment is still accepted because it moves toward release.
+An adjustment that reaches zero opens the timer. An adjustment that would leave more than the [maximum timer length](#maximum-timer-length) remaining is rejected with `409 maximum_duration_reached`; deducting time is never refused because of that limit; the bundled UI displays a prominent maximum-duration notice. Adjustment is unavailable after controls are locked. A positive adjustment while the emergency input is asserted returns `409 emergency_input_active`; a negative adjustment is still accepted because it moves toward release.
 
 The common `operation_id` rules above make an adjustment atomic from an integration's perspective: a lost-response retry cannot apply the delta twice. Omitting the ID preserves the original behavior, where every accepted request applies its delta once.
 
@@ -485,6 +488,49 @@ alike. A switched-off control returns `409 control_disabled` (Bluetooth result
 affected. Status reports the current settings as `pause_allowed` and
 `control_lock_allowed`, and the bundled pages hide a control that is off. The
 settings cannot be changed through a share link.
+
+### Maximum timer length
+
+Response schema (GET and POST): [`schemas/local/timer-limits.schema.json`](schemas/local/timer-limits.schema.json).
+Request schema: [`schemas/local/timer-limits-request.schema.json`](schemas/local/timer-limits-request.schema.json).
+
+Firmware 1.1.0 and later let the owner set a maximum timer length from one
+minute up to the 24-hour ceiling. Starts (fixed or random) longer than it
+return `400 invalid_duration`, and adjustments that would leave more than it
+return `409 maximum_duration_reached`. Deducting time and unlocking are never
+refused because of it. Status and capabilities report it as
+`max_duration_ms`.
+
+```sh
+curl http://smarttimer.local/api/v1/timer/limits
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"max_duration_ms":7200000}' \
+  http://smarttimer.local/api/v1/timer/limits
+```
+
+```json
+{"max_duration_ms": 7200000, "min_limit_ms": 60000, "ceiling_ms": 86400000}
+```
+
+The checks run in this order:
+
+1. `max_duration_ms` must be an integer from 60000 to 86400000, otherwise
+   `400 invalid_duration`.
+2. The timer must be open (`409 timer_active` otherwise), so a running session
+   keeps its time.
+3. Lowering needs no press. Raising needs a short Reset press on the unlocked
+   timer first, otherwise `403 reset_press_required`; "Update without pressing
+   Reset" does not replace that press. A saved raise uses the press up, so an
+   update needs another one.
+4. A failed save returns `503 storage_failed`. A lower value still applies
+   until restart, and is written by the next successful save of any setting;
+   a higher value is not applied.
+
+Saving the current value changes nothing and does not use up a press. Each
+change adds a `max_duration_changed` event with the new limit in `value_ms`.
+A missing or damaged saved value means 24 hours, and the ten-second factory
+reset restores 24 hours. Bluetooth management can change it with opcode
+`0x5d`; share links cannot change it.
 
 ## Wi-Fi operations
 
@@ -922,7 +968,7 @@ ota_without_press_changed, max_duration_changed
 [updates without the Reset press](#updates-without-the-reset-press) on
 (`value_ms` 1) or off (`value_ms` 0); an "off" that could not be saved still
 records, because it applies until restart. `max_duration_changed` records a new
-maximum timer length in `value_ms`. Events recorded by
+[maximum timer length](#maximum-timer-length) in `value_ms`. Events recorded by
 a request that sent a valid `X-OST-Client` header include `"client"` with that
 name (JSON-escaped); the field is absent otherwise.
 
@@ -960,6 +1006,7 @@ Clients should use this endpoint when they need feature discovery rather than in
     "release_alias": true,
     "event_cursor": true,
     "mdns_discovery": true,
+    "max_duration_setting": true,
     "random_duration": true,
     "lock_controls": true,
     "wifi_scan": true,

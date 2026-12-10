@@ -58,7 +58,7 @@ class WebApplication {
     Capabilities, WifiConfigure, WifiForget, AccessPointSet, DeviceNameSet,
     Restart, AppLabel, AppRevoke, PairingStart, PairingCancel, PairingRevoke,
     WifiSuspend, WifiResume, WifiScanStart, WifiScanResults, OtaBegin, OtaFinish, OtaAbort,
-    OtaDownload,
+    OtaDownload, TimerLimitsSet,
   };
   ManagementReply manage(ManagementRoute route, const char* body,
                          size_t bodyLength, const char* secret,
@@ -156,6 +156,8 @@ class WebApplication {
   void routeSessionControlsSet();
   void sendOtaSettings();
   void routeOtaSettingsSet();
+  void sendTimerLimits();
+  void routeTimerLimitsSet();
   // An update may start: the physical Reset arm, or the owner's saved
   // "without press" setting.
   bool otaPermitted(uint32_t nowMs);

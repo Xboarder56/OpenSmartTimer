@@ -59,12 +59,13 @@ void VirtualTimer::boot(uint32_t millisAtBoot) {
   seenArmCount_ = 0;
   backstopDueAt_ = kNever;
 
-  // setup(), main.cpp:310-311 and 330-331.
+  // setup(), main.cpp:310-311 and 330-333.
   timer_ = std::make_unique<TimerController>();
   timer_->begin();
   afterFirmwareCall();
   interruptAttached_ = true;
   timer_->setControlPolicy(settings_.allowPause, settings_.allowControlLock);
+  timer_->setMaximumDurationMs(settings_.maxDurationMs);
 
   ++bootCount_;
   // WebApplication draws a random boot ID; any new nonzero value will do.
@@ -196,6 +197,8 @@ void VirtualTimer::setEmergency(bool active) {
 void VirtualTimer::setOwnerSettings(OwnerSettings settings) {
   settings_ = settings;
   timer_->setControlPolicy(settings.allowPause, settings.allowControlLock);
+  // routeTimerLimitsSet applies a new limit only while the timer is open.
+  if (timer_->isOpen()) timer_->setMaximumDurationMs(settings.maxDurationMs);
 }
 
 TimerCommandOutcome VirtualTimer::command(const TimerCommand& command) {

@@ -31,6 +31,8 @@
   let bluetoothCache = null;
   let bluetoothBusy = false;
   let sessionControlsBusy = false;
+  let maxDurationBusy = false;
+  let shownMaxDuration = 0;
   let otaPressBusy = false;
   // The page may install: a Reset press, or the saved "without press" setting.
   const otaReady = (current = status) => Boolean(current && (current.ota_armed || current.ota_without_press));
@@ -178,11 +180,25 @@
     toastHandle = setTimeout(() => $('statusToast').classList.remove('show'), 4500);
   }
 
+  // The owner's maximum timer length; older firmware reports the 24 h ceiling.
+  function maxDurationMs() {
+    const value = Number(status && status.max_duration_ms);
+    return value >= 60000 && value <= 86400000 ? value : 86400000;
+  }
+  const maxDurationSeconds = () => Math.floor(maxDurationMs() / 1000);
+  const maxDurationMinutes = () => Math.max(1, Math.floor(maxDurationMs() / 60000));
+  const maxDurationText = () => {
+    const minutes = Math.floor(maxDurationMs() / 60000);
+    const hours = Math.floor(minutes / 60);
+    if (!hours) return t('{minutes} min', { minutes });
+    return minutes % 60 ? t('{hours} hr {minutes} min', { hours, minutes: minutes % 60 }) : t('{hours} hr', { hours });
+  };
+
   function showDurationLimit() {
     clearTimeout(durationLimitHandle);
     setText('durationLimitTitle', t('Maximum lock duration reached'));
     $('durationLimitBanner').querySelector('p').textContent =
-      t('The lock duration cannot exceed 24 hours.');
+      t('The lock duration cannot exceed {duration}.', { duration: maxDurationText() });
     $('durationLimitBanner').classList.remove('hidden');
     setText('actionError', '');
     durationLimitHandle = setTimeout(() => {
@@ -502,6 +518,7 @@
       $('allowPauseToggle').checked = next.pause_allowed !== false;
       $('allowLockToggle').checked = next.control_lock_allowed !== false;
     }
+    if (maxDurationMs() !== shownMaxDuration && !maxDurationBusy) renderMaxDuration();
     $('sealedNotice').classList.toggle('hidden', !next.sealed || next.state === 'open');
     syncDurationMode();
     setText('pauseButton', t(next.state === 'paused' ? 'Resume' : 'Pause'));
@@ -652,6 +669,8 @@
     $('stopButton').disabled = unavailable || status.sealed;
     $('sealButton').disabled = unavailable || status.sealed || status.state !== 'running';
     $('allowPauseToggle').disabled = $('allowLockToggle').disabled = unavailable || !timerOpen || sessionControlsBusy;
+    $('maxDurationHours').disabled = $('maxDurationMinutes').disabled = $('maxDurationButton').disabled =
+      unavailable || !timerOpen || maxDurationBusy;
     $('scanButton').disabled = unavailable || !timerOpen;
     $('wifiButton').disabled = unavailable || !timerOpen;
     $('apMode').disabled = unavailable || !timerOpen;
@@ -852,8 +871,9 @@
 
   function setFixedDurationSeconds(seconds) {
     const requested = Math.round(seconds);
-    if (requested > 86400) showDurationLimit();
-    const total = Math.max(0, Math.min(86400, requested));
+    const limit = maxDurationSeconds();
+    if (requested > limit) showDurationLimit();
+    const total = Math.max(0, Math.min(limit, requested));
     $('hours').value = Math.floor(total / 3600);
     $('minutes').value = Math.floor((total % 3600) / 60);
     $('seconds').value = total % 60;
@@ -874,12 +894,13 @@
   }
 
   function adjustRandomDuration(fieldId, steps) {
-    let minimum = Math.max(1, Math.min(1440, Number($('randomMin').value) || 1));
-    let maximum = Math.max(minimum, Math.min(1440, Number($('randomMax').value) || minimum));
+    const limit = maxDurationMinutes();
+    let minimum = Math.max(1, Math.min(limit, Number($('randomMin').value) || 1));
+    let maximum = Math.max(minimum, Math.min(limit, Number($('randomMax').value) || minimum));
     if (fieldId === 'randomMin') minimum = Math.max(1, Math.min(maximum, minimum + steps));
     else {
-      if (maximum + steps > 1440) showDurationLimit();
-      maximum = Math.max(minimum, Math.min(1440, maximum + steps));
+      if (maximum + steps > limit) showDurationLimit();
+      maximum = Math.max(minimum, Math.min(limit, maximum + steps));
     }
     $('randomMin').value = String(minimum);
     $('randomMax').value = String(maximum);
@@ -888,9 +909,10 @@
   function normalizeRandomDuration(fieldId) {
     const requestedMinimum = Number($('randomMin').value) || 1;
     const requestedMaximum = Number($('randomMax').value) || 1;
-    if (requestedMinimum > 1440 || requestedMaximum > 1440) showDurationLimit();
-    let minimum = Math.max(1, Math.min(1440, requestedMinimum));
-    let maximum = Math.max(1, Math.min(1440, requestedMaximum));
+    const limit = maxDurationMinutes();
+    if (requestedMinimum > limit || requestedMaximum > limit) showDurationLimit();
+    let minimum = Math.max(1, Math.min(limit, requestedMinimum));
+    let maximum = Math.max(1, Math.min(limit, requestedMaximum));
     if (minimum > maximum) {
       if (fieldId === 'randomMin') maximum = minimum;
       else minimum = maximum;
@@ -1196,9 +1218,9 @@
       const minimumMinutes = Number($('randomMin').value);
       const maximumMinutes = Number($('randomMax').value);
       if (!Number.isFinite(minimumMinutes) || !Number.isFinite(maximumMinutes) ||
-          minimumMinutes <= 0 || maximumMinutes < minimumMinutes || maximumMinutes > 1440) {
-        if (minimumMinutes > 1440 || maximumMinutes > 1440) showDurationLimit();
-        setText('actionError', t('Choose a random range between 1 minute and 24 hours, with the minimum no greater than the maximum.'));
+          minimumMinutes <= 0 || maximumMinutes < minimumMinutes || maximumMinutes > maxDurationMinutes()) {
+        if (minimumMinutes > maxDurationMinutes() || maximumMinutes > maxDurationMinutes()) showDurationLimit();
+        setText('actionError', t('Choose a random range between 1 minute and {duration}, with the minimum no greater than the maximum.', { duration: maxDurationText() }));
         return;
       }
       values = {
@@ -1207,9 +1229,9 @@
       };
     } else {
       const seconds = Number($('hours').value) * 3600 + Number($('minutes').value) * 60 + Number($('seconds').value);
-      if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 86400) {
-        if (seconds > 86400) showDurationLimit();
-        setText('actionError', t('Choose a duration between 1 second and 24 hours.'));
+      if (!Number.isFinite(seconds) || seconds <= 0 || seconds > maxDurationSeconds()) {
+        if (seconds > maxDurationSeconds()) showDurationLimit();
+        setText('actionError', t('Choose a duration between 1 second and {duration}.', { duration: maxDurationText() }));
         return;
       }
       values = { duration_ms: Math.round(seconds * 1000) };
@@ -1317,6 +1339,77 @@
   };
   $('allowPauseToggle').addEventListener('change', saveSessionControls);
   $('allowLockToggle').addEventListener('change', saveSessionControls);
+
+  // Maximum timer length: show the timer's value, and keep the start fields
+  // within it. Only called when the reported limit changes.
+  function renderMaxDuration() {
+    shownMaxDuration = maxDurationMs();
+    const minutes = Math.floor(shownMaxDuration / 60000);
+    $('maxDurationHours').value = String(Math.floor(minutes / 60));
+    $('maxDurationMinutes').value = String(minutes % 60);
+    $('hours').max = String(Math.floor(maxDurationSeconds() / 3600));
+    $('randomMin').max = $('randomMax').max = String(maxDurationMinutes());
+    if (fixedDurationSeconds() > maxDurationSeconds()) {
+      const total = maxDurationSeconds();
+      $('hours').value = Math.floor(total / 3600);
+      $('minutes').value = Math.floor((total % 3600) / 60);
+      $('seconds').value = total % 60;
+    }
+    if (Number($('randomMax').value) > maxDurationMinutes()) $('randomMax').value = String(maxDurationMinutes());
+    if (Number($('randomMin').value) > Number($('randomMax').value)) $('randomMin').value = $('randomMax').value;
+  }
+
+  // Lowering saves at once. Raising needs the Reset press the timer just saw
+  // (the timer enforces it and uses the press up), and a confirmation here.
+  async function saveMaxDuration(value) {
+    maxDurationBusy = true;
+    updateControls();
+    const message = (text, state = '', values) => { $('maxDurationMessage').dataset.state = state; setText('maxDurationMessage', t(text, values)); };
+    message('Saving…', 'busy');
+    try {
+      const saved = await mutate('/api/v1/timer/limits', { max_duration_ms: value });
+      if (status) status.max_duration_ms = saved.max_duration_ms;
+      message('Maximum timer length saved', 'ok');
+    } catch (error) {
+      message(error.code === 'reset_press_required' ? 'Briefly press Reset on the unlocked timer, then save.'
+        : error.code === 'timer_active' ? 'Unlock the timer first.'
+        : error.code === 'storage_failed' && value < maxDurationMs() ? 'Lowered until the timer restarts, but it could not be saved. Try again.'
+        : 'Could not save the setting. Nothing was changed.', 'error');
+      try {
+        const current = await request('/api/v1/timer/limits');
+        if (status) status.max_duration_ms = current.max_duration_ms;
+      } catch (_) { /* Next status update corrects it. */ }
+    } finally {
+      maxDurationBusy = false;
+      renderMaxDuration();
+      updateControls();
+    }
+  }
+  $('maxDurationForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const hours = Number($('maxDurationHours').value);
+    const minutes = Number($('maxDurationMinutes').value);
+    const value = Math.round((hours * 60 + minutes) * 60000);
+    if (!Number.isFinite(value) || hours < 0 || minutes < 0 || value < 60000 || value > 86400000) {
+      $('maxDurationMessage').dataset.state = 'error';
+      setText('maxDurationMessage', t('Choose between 1 minute and 24 hours.'));
+      return;
+    }
+    if (value <= maxDurationMs()) { saveMaxDuration(value); return; }
+    if (!status || !status.ota_armed) {
+      $('maxDurationMessage').dataset.state = 'error';
+      setText('maxDurationMessage', t('Briefly press Reset on the unlocked timer, then save.'));
+      return;
+    }
+    openConfirm({
+      eyebrow: 'Safety',
+      title: 'Raise the maximum timer length?',
+      message: 'Sessions up to the new maximum will be accepted from every page, app and share link.',
+      safety: 'This uses up the Reset press, so a firmware update needs another one. Lowering the maximum never needs a press.',
+      accept: 'Raise',
+      action: () => saveMaxDuration(value),
+    });
+  });
   document.querySelectorAll('[data-adjust]').forEach((button) => {
     button.addEventListener('click', () => runAction(() => timerMutation('/api/v1/timer/adjust', { delta_ms: button.dataset.adjust })));
   });

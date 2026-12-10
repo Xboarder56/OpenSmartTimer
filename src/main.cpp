@@ -329,6 +329,8 @@ void setup() {
 #endif
   timerController.setControlPolicy(deviceConfig.pauseAllowed(),
                                    deviceConfig.controlLockAllowed());
+  // The owner's maximum timer length, before any transport can start one.
+  timerController.setMaximumDurationMs(deviceConfig.maxDurationMs());
   localNetwork.begin();
   webApplication.begin();
 #if defined(SMART_TIMER_HARDWARE_V2)

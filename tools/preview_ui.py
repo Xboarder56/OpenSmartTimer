@@ -44,6 +44,8 @@ class PreviewState:
         # Stand-in for a Reset press (--demo-ota-armed); never installs anything.
         self.ota_armed = False
         self.ota_without_press = False
+        # The owner's maximum timer length (POST /api/v1/timer/limits).
+        self.max_duration_ms = MAX_DURATION_MS
         self.download = None
         self.hardware_v2 = bool(hardware_v2)
         self.sse_client_limit = 3 if self.hardware_v2 else 2  # matches the firmware
@@ -208,8 +210,8 @@ class PreviewState:
     def start(self, duration_ms):
         if self.emergency_input_active:
             raise ValueError("Emergency input is active")
-        if not 0 < duration_ms <= MAX_DURATION_MS:
-            raise ValueError("Duration must be between one millisecond and 24 hours")
+        if not 0 < duration_ms <= self.max_duration_ms:
+            raise ValueError("duration must be between 1 ms and the maximum timer length")
         self.state = "running"
         self.session_sequence += 1
         self.sealed = False
@@ -236,6 +238,9 @@ class PreviewState:
             self.deadline = time.monotonic() + self.remaining_ms / 1000
         self.event("adjusted", delta_ms)
 
+    def timer_limits(self):
+        return {"max_duration_ms": self.max_duration_ms, "min_limit_ms": 60000, "ceiling_ms": MAX_DURATION_MS}
+
     def snapshot(self):
         self.update()
         return {
@@ -246,7 +251,7 @@ class PreviewState:
             "emergency_input_active": self.emergency_input_active,
             "remaining_ms": self.remaining_ms,
             "session_duration_ms": self.session_duration_ms,
-            "max_duration_ms": MAX_DURATION_MS,
+            "max_duration_ms": self.max_duration_ms,
             "api_version": "v1",
             "hardware_model": "MagBound Smart Timer V2" if self.hardware_v2 else "MagBound Smart Timer V1",
             "chip_family": "ESP32-C3" if self.hardware_v2 else "ESP8266",
@@ -432,7 +437,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             if urlparse(self.path).query:
                 raise ValueError("Do not mix JSON and query fields")
             strings = {"ssid", "password", "security", "name", "operation_id", "if_boot_id", "if_session_id"}
-            numbers = {"duration_ms", "min_ms", "max_ms", "delta_ms", "image_size"}
+            numbers = {"duration_ms", "min_ms", "max_ms", "delta_ms", "image_size", "max_duration_ms"}
             booleans = {"use_device_name", "keep_password", "standalone", "sealed", "allow_pause", "allow_control_lock", "without_press"}
             for key, value in values.items():
                 if key == "if_session_id" and value is None:
@@ -545,6 +550,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/v1/ota/settings":
             self.send_json({"without_press": STATE.ota_without_press})
+            return
+        if path == "/api/v1/timer/limits":
+            self.send_json(STATE.timer_limits())
             return
         if path == "/api/v1/timer/controls":
             self.send_json({"allow_pause": STATE.pause_allowed, "allow_control_lock": STATE.control_lock_allowed, "recovered": False})
@@ -719,12 +727,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             v2 = STATE.hardware_v2
             capabilities = {
                 "api_version": "v1",
-                "max_duration_ms": MAX_DURATION_MS,
+                "max_duration_ms": STATE.max_duration_ms,
                 "hardware_model": "MagBound Smart Timer V2" if v2 else "MagBound Smart Timer V1",
                 "chip_family": "ESP32-C3" if v2 else "ESP8266",
                 "build_id": PREVIEW_BUILD_ID,
                 "request_content_types": ["application/x-www-form-urlencoded", "application/json"],
-                "features": {"pause": True, "adjust": True, "adjust_operation_id": True, "mutation_operation_id": True, "session_id": True, "session_precondition": True, "boot_precondition": True, "wifi_disconnect_diagnostics": True, "station_mac": True, "release_alias": True, "event_cursor": True, "mdns_discovery": True, "device_name": True, "identify_led": True, "emergency_input_status": True, "ap_configuration": True, "ap_wpa2": True, "wifi_async_scan": True, "sse": True, "sse_opt_in": False, "sse_ui_auto_connect": True, "bluetooth_low_energy": v2, "bluetooth_read_only": False, "bluetooth_control": v2, "bluetooth_authenticated_control": v2, "bluetooth_notifications": v2, "bluetooth_peer_discovery": False, "bluetooth_peer_control": False, "bluetooth_bonding": v2, "bluetooth_command_integrity": v2, "bluetooth_physical_pairing": v2, "bluetooth_event_notifications": v2, "bluetooth_event_replay": v2, "bluetooth_pairing_commit": v2, "bluetooth_identify": v2, "relay": v2, "relay_experimental": v2},
+                "features": {"pause": True, "adjust": True, "adjust_operation_id": True, "mutation_operation_id": True, "session_id": True, "session_precondition": True, "boot_precondition": True, "wifi_disconnect_diagnostics": True, "station_mac": True, "release_alias": True, "event_cursor": True, "mdns_discovery": True, "device_name": True, "identify_led": True, "emergency_input_status": True, "ap_configuration": True, "ap_wpa2": True, "wifi_async_scan": True, "sse": True, "sse_opt_in": False, "sse_ui_auto_connect": True, "bluetooth_low_energy": v2, "bluetooth_read_only": False, "bluetooth_control": v2, "bluetooth_authenticated_control": v2, "bluetooth_notifications": v2, "bluetooth_peer_discovery": False, "bluetooth_peer_control": False, "bluetooth_bonding": v2, "bluetooth_command_integrity": v2, "bluetooth_physical_pairing": v2, "bluetooth_event_notifications": v2, "bluetooth_event_replay": v2, "bluetooth_pairing_commit": v2, "bluetooth_identify": v2, "relay": v2, "relay_experimental": v2, "max_duration_setting": True},
                 "limits": {"ap_clients": 4, "sse_clients": STATE.sse_client_limit},
                 "sse": {"path": "/api/v1/events/stream", "default_enabled": True, "persistent": False, "rest_fallback": True},
                 "mutations": {"operation_id_max_length": 64, "deduplication_entries": 8, "scope": "current_boot", "boot_precondition_field": "if_boot_id", "session_precondition_field": "if_session_id"},
@@ -982,6 +990,29 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 STATE.state_revision += 1
                 self.send_json({"without_press": STATE.ota_without_press})
                 return
+            if path == "/api/v1/timer/limits":
+                # Mirrors routeTimerLimitsSet: open timer only; a raise needs
+                # the Reset press (never the without-press setting) and uses it up.
+                requested = str(values.get("max_duration_ms", ""))
+                if not requested.isdigit() or not 60000 <= int(requested) <= MAX_DURATION_MS:
+                    self.send_error_json("max_duration_ms must be between 60000 and 86400000", 400, "invalid_duration")
+                    return
+                requested = int(requested)
+                if STATE.state != "open":
+                    self.send_error_json("Timer limits can only be changed while the timer is open", 409, "timer_active")
+                    return
+                raising = requested > STATE.max_duration_ms
+                if raising and not STATE.ota_armed:
+                    self.send_error_json("briefly press Reset on the unlocked timer, then save", 403, "reset_press_required")
+                    return
+                if raising:
+                    STATE.ota_armed = False
+                if requested != STATE.max_duration_ms:
+                    STATE.max_duration_ms = requested
+                    STATE.event("max_duration_changed", requested)
+                STATE.state_revision += 1
+                self.send_json(STATE.timer_limits())
+                return
             if path == "/api/v1/timer/controls":
                 if STATE.state != "open":
                     self.send_error_json("Session-control settings require an open timer", 409, "timer_active")
@@ -1018,6 +1049,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     else:
                         minimum = int(values["min_ms"])
                         maximum = int(values["max_ms"])
+                        if maximum > STATE.max_duration_ms:
+                            raise ValueError("duration must be between 1 ms and the maximum timer length")
                         operation = ("start", minimum, maximum)
                         duration = random.randint(minimum, maximum)
                 elif path in {"/api/v1/timer/stop", "/api/v1/timer/release"}:
@@ -1100,7 +1133,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     if operation[1] > 0 and STATE.emergency_input_active:
                         self.send_error_json("Emergency input is active", 409, "emergency_input_active")
                         return
-                    if operation[1] > 0 and STATE.remaining_ms + operation[1] > MAX_DURATION_MS:
+                    if operation[1] > 0 and STATE.remaining_ms + operation[1] > STATE.max_duration_ms:
                         self.send_error_json("Maximum lock duration reached", 409, "maximum_duration_reached")
                         return
                     changed = operation[1] != 0

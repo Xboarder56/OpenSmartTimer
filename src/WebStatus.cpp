@@ -43,7 +43,8 @@ String WebApplication::statusJson(uint32_t nowMs, const String* action,
   json.boolean("pause_allowed", status.pauseAllowed);
   json.boolean("control_lock_allowed", status.sealAllowed);
   json.boolean("emergency_input_active", status.emergencyInputActive);
-  json.number("max_duration_ms", Hardware::kMaximumDurationMs);
+  // The owner's maximum timer length (24 h unless lowered).
+  json.number("max_duration_ms", timer_.maximumDurationMs());
   json.text("api_version", "v1");
   json.text("version", SMART_TIMER_VERSION);
   json.text("device_id", Platform::deviceId().c_str());
@@ -678,7 +679,7 @@ void WebApplication::sendCapabilities() {
   String body;
   body.reserve(1250);
   body = "{\"api_version\":\"v1\",\"max_duration_ms\":";
-  body += String(Hardware::kMaximumDurationMs);
+  body += String(timer_.maximumDurationMs());
   body += ",\"hardware_model\":\"";
   body += Platform::hardwareModel();
   body += "\",\"chip_family\":\"";
@@ -697,7 +698,7 @@ void WebApplication::sendCapabilities() {
   body += ",\"session_id\":true,\"session_precondition\":true";
   body += ",\"boot_precondition\":true,\"wifi_disconnect_diagnostics\":true";
   body += ",\"release_alias\":true,\"event_cursor\":true";
-  body += ",\"mdns_discovery\":true";
+  body += ",\"mdns_discovery\":true,\"max_duration_setting\":true";
 #if defined(SMART_TIMER_RELAY)
   body += ",\"relay\":true,\"relay_experimental\":true";
 #endif

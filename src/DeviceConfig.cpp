@@ -40,6 +40,11 @@ void DeviceConfig::begin() {
                 "EEPROM records overlap");
   static_assert(kUpdatePolicyOffset + sizeof(StoredUpdatePolicy) <= kEepromSize,
                 "EEPROM records exceed allocated storage");
+  static_assert(kUpdatePolicyOffset + sizeof(StoredUpdatePolicy) <= kMaxDurationOffset,
+                "EEPROM records overlap");
+  static_assert(kMaxDurationOffset + sizeof(StoredMaxDuration) <= kEepromSize,
+                "EEPROM records exceed allocated storage");
+  static_assert(sizeof(StoredMaxDuration) == 16, "max-duration record layout");
 #if defined(SMART_TIMER_HARDWARE_V2)
   storageHealthy_ = false;
   if (!openSmartTimerStorage.begin(kEepromSize)) {
@@ -50,6 +55,7 @@ void DeviceConfig::begin() {
     createAccessPointDefaults();
     recoverControlsOff();  // the owner's saved choice is unknown: fewer holds
     createUpdatePolicyDefaults();  // unknown: require the Reset press
+    createMaxDurationRecord(kMaxDurationCeilingMs);  // unknown: 24 h, as before
     return false;
   }
   storageHealthy_ = true;
@@ -118,6 +124,18 @@ void DeviceConfig::begin() {
     // Never saved or unreadable: the Reset press stays required. Nothing is
     // written until the owner changes the setting.
     createUpdatePolicyDefaults();
+  }
+  openSmartTimerStorage.get(kMaxDurationOffset, maxDuration_);
+  maxDurationUnsaved_ = false;
+  if (maxDuration_.magic != kMaxDurationMagic ||
+      maxDuration_.version != kMaxDurationVersion || maxDuration_.reserved != 0 ||
+      maxDuration_.maxMs < kMaxDurationFloorMs ||
+      maxDuration_.maxMs > kMaxDurationCeilingMs ||
+      maxDuration_.checksum != checksum(reinterpret_cast<const uint8_t*>(&maxDuration_),
+                                        sizeof(maxDuration_) - sizeof(maxDuration_.checksum))) {
+    // Never saved or unreadable: the 24 h ceiling, as in every earlier
+    // build. Nothing is written until the owner changes the setting.
+    createMaxDurationRecord(kMaxDurationCeilingMs);
   }
 #if defined(SMART_TIMER_HARDWARE_V2)
   static_assert(kControlsOffset + sizeof(StoredControls) <= kBluetoothOffset,
@@ -456,6 +474,29 @@ bool DeviceConfig::setUpdatesWithoutPress(bool enabled) {
   return false;
 }
 
+bool DeviceConfig::setMaxDurationMs(uint32_t maxMs) {
+  if (maxMs < kMaxDurationFloorMs || maxMs > kMaxDurationCeilingMs) return false;
+  if (maxDuration_.maxMs == maxMs && !maxDurationUnsaved_) return true;
+  const StoredMaxDuration previous = maxDuration_;
+  createMaxDurationRecord(maxMs);
+  openSmartTimerStorage.put(kMaxDurationOffset, maxDuration_);
+  if (commitStorage()) {
+    maxDurationUnsaved_ = false;
+    return true;
+  }
+  // A lower limit that could not be saved still applies until restart and
+  // stays staged, so the next successful save of any setting stores it. A
+  // higher one is not applied, and the previous (lower or staged) record is
+  // put back so a later save cannot store the raise.
+  if (maxMs <= previous.maxMs) {
+    maxDurationUnsaved_ = true;
+  } else {
+    maxDuration_ = previous;
+    openSmartTimerStorage.put(kMaxDurationOffset, maxDuration_);
+  }
+  return false;
+}
+
 bool DeviceConfig::factoryReset() {
 #if defined(SMART_TIMER_HARDWARE_V2)
   BleAppRegistry resetting{};
@@ -468,6 +509,7 @@ bool DeviceConfig::factoryReset() {
   const StoredIdentity previousIdentity = identity_;
   const StoredAccessPoint previousAp = accessPoint_;
   const StoredControls previousControls = controls_;
+  const StoredMaxDuration previousMaxDuration = maxDuration_;
 #if defined(SMART_TIMER_HARDWARE_V2)
   const StoredBluetooth previousBluetooth = bluetooth_;
 #endif
@@ -487,6 +529,8 @@ bool DeviceConfig::factoryReset() {
   openSmartTimerStorage.put(kControlsOffset, controls_);
   createUpdatePolicyDefaults();
   openSmartTimerStorage.put(kUpdatePolicyOffset, updatePolicy_);
+  createMaxDurationRecord(kMaxDurationCeilingMs);
+  openSmartTimerStorage.put(kMaxDurationOffset, maxDuration_);
   data_.checksum = checksum(reinterpret_cast<const uint8_t*>(&data_),
                             sizeof(data_) - sizeof(data_.checksum));
   identity_.checksum =
@@ -515,6 +559,11 @@ bool DeviceConfig::factoryReset() {
     createUpdatePolicyDefaults();
     openSmartTimerStorage.put(kUpdatePolicyOffset, updatePolicy_);
     updatePolicyUnsaved_ = true;
+    // The limit is not raised by a reset that did not save: the previous
+    // (possibly lower) record stays in memory and staged. On V2 the reset
+    // journal finishes the reset, 24 h included, at the next boot.
+    maxDuration_ = previousMaxDuration;
+    openSmartTimerStorage.put(kMaxDurationOffset, maxDuration_);
     openSmartTimerStorage.put(0, data_);
     openSmartTimerStorage.put(kIdentityOffset, identity_);
     openSmartTimerStorage.put(kAccessPointOffset, accessPoint_);
@@ -525,6 +574,7 @@ bool DeviceConfig::factoryReset() {
     return false;
   }
   updatePolicyUnsaved_ = false;
+  maxDurationUnsaved_ = false;
 #if defined(SMART_TIMER_HARDWARE_V2)
   resetting.resetPending = 0;
   if (!saveBluetoothApps(resetting)) { storageHealthy_ = false; lastSaveFailed_ = true; return false; }
@@ -567,6 +617,13 @@ void DeviceConfig::createUpdatePolicyDefaults() {
   updatePolicy_.checksum =
       checksum(reinterpret_cast<const uint8_t*>(&updatePolicy_),
                sizeof(updatePolicy_) - sizeof(updatePolicy_.checksum));
+}
+
+void DeviceConfig::createMaxDurationRecord(uint32_t maxMs) {
+  maxDuration_ = StoredMaxDuration{kMaxDurationMagic, kMaxDurationVersion, 0, maxMs, 0};
+  maxDuration_.checksum =
+      checksum(reinterpret_cast<const uint8_t*>(&maxDuration_),
+               sizeof(maxDuration_) - sizeof(maxDuration_.checksum));
 }
 
 void DeviceConfig::createControlsDefaults() {

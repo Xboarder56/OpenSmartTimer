@@ -140,7 +140,7 @@ bool TimerController::emergencyInputActive() const {
 
 bool TimerController::start(uint32_t durationMs, uint32_t nowMs) {
   if (settleDue(nowMs) || state_ != TimerState::Open || durationMs == 0 ||
-      durationMs > Hardware::kMaximumDurationMs || emergencyInputActive()) {
+      durationMs > maximumDurationMs_ || emergencyInputActive()) {
     return false;
   }
   state_ = TimerState::Running;
@@ -172,7 +172,7 @@ bool TimerController::setRemaining(uint32_t durationMs, uint32_t nowMs) {
   if (settleDue(nowMs)) {
     return false;  // not restarted below as if it had been open
   }
-  if (durationMs == 0 || durationMs > Hardware::kMaximumDurationMs || sealed_ ||
+  if (durationMs == 0 || durationMs > maximumDurationMs_ || sealed_ ||
       emergencyInputActive()) {
     return false;
   }
@@ -259,7 +259,9 @@ bool TimerController::adjust(int32_t deltaMs, uint32_t nowMs) {
     release(ReleaseReason::AdjustedToZero, nowMs);
     return true;
   }
-  if (adjusted > Hardware::kMaximumDurationMs) {
+  // Only lengthening is held to the owner's limit; shortening never is.
+  if (adjusted > Hardware::kMaximumDurationMs ||
+      (deltaMs > 0 && adjusted > maximumDurationMs_)) {
     return false;
   }
 
@@ -310,6 +312,14 @@ void TimerController::setEventClient(const char* name) {
 void TimerController::setControlPolicy(bool allowPause, bool allowSeal) {
   pauseAllowed_ = allowPause;
   sealAllowed_ = allowSeal;
+}
+
+void TimerController::setMaximumDurationMs(uint32_t maximumMs) {
+  static_assert(24UL * 60UL * 60UL * 1000UL == Hardware::kMaximumDurationMs,
+                "the default owner limit is the hardware ceiling");
+  if (maximumMs < kMinimumMaximumDurationMs) maximumMs = kMinimumMaximumDurationMs;
+  if (maximumMs > Hardware::kMaximumDurationMs) maximumMs = Hardware::kMaximumDurationMs;
+  maximumDurationMs_ = maximumMs;
 }
 
 TimerEvent TimerController::eventAt(uint8_t chronologicalIndex) const {

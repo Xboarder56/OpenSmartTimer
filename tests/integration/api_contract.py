@@ -39,6 +39,8 @@ RESPONSES = {
     ("POST", "/wifi/scan"): "wifi-scan-response",
     ("GET", "/timer/controls"): "timer-controls",
     ("POST", "/timer/controls"): "timer-controls",
+    ("GET", "/timer/limits"): "timer-limits",
+    ("POST", "/timer/limits"): "timer-limits",
     ("GET", "/wifi/ap"): "wifi-ap",
     ("PUT", "/wifi/ap"): "wifi-ap-update-response",
     ("POST", "/wifi/configure"): "wifi-configure-response",
@@ -66,6 +68,7 @@ for method, suffix in (
 REQUESTS = {
     ("POST", "/timer/start"): "timer-start-request",
     ("POST", "/timer/controls"): "timer-controls-request",
+    ("POST", "/timer/limits"): "timer-limits-request",
     ("POST", "/timer/adjust"): "timer-adjust-request",
     ("PUT", "/wifi/ap"): "wifi-ap-update-request",
     ("POST", "/wifi/configure"): "wifi-configure-request",

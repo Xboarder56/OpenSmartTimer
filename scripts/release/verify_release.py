@@ -39,6 +39,7 @@ BLUETOOTH_HEADER = (ROOT / "include/BluetoothApplication.h").read_text(encoding=
 BLE_MANAGEMENT_SOURCE = (ROOT / "src/BluetoothManagement.cpp").read_text(encoding="utf-8")
 BLE_MANAGEMENT_HEADER = (ROOT / "include/BleManagementProtocol.h").read_text(encoding="utf-8")
 WEB_MANAGEMENT_SOURCE = (ROOT / "src/WebManagement.cpp").read_text(encoding="utf-8")
+RELAY_SOURCE = "\n".join(path.read_text(encoding="utf-8") for path in sorted((ROOT / "src/relay").glob("*.cpp")))
 BLE_CONTROL_SOURCE = (ROOT / "src/BleControlProtocol.cpp").read_text(encoding="utf-8")
 TIMER_AUTHORITY_SOURCE = (ROOT / "src/TimerCommandAuthority.cpp").read_text(encoding="utf-8")
 TIMER_AUTHORITY_HEADER = (ROOT / "include/TimerCommandAuthority.h").read_text(encoding="utf-8")
@@ -268,6 +269,31 @@ def verify_ble_management(application: str, management: str, protocol: str,
             upload.index("if (httpOtaRejectedDuringBluetooth_)") < upload.index("otaResetUploadState();") and
             complete.index("if (httpOtaRejectedDuringBluetooth_)") < complete.index("if (!otaAllowed_"),
             "HTTP uploads must not reset or finalize an active BLE OTA")
+
+
+def verify_timer_limits(web: str, relay: str) -> None:
+    # The owner's maximum timer length: only while open, lowering freely,
+    # raising only with the physical Reset arm (never the saved waiver), and
+    # never through the relay.
+    limits = method_body(web, "WebApplication::routeTimerLimitsSet")
+    save = limits.find("settings.setMaxDurationMs(")
+    require(save != -1 and web.count("setMaxDurationMs(") == 1,
+            "the maximum timer length must be saved in one place only")
+    require(-1 < limits.find("!timer_.isOpen()") < save and
+            -1 < limits.find("raising && !otaArmed(nowMs)") < save and
+            "otaPermitted" not in limits and "otaWithoutPress" not in limits,
+            "raising the maximum timer length must need an open timer and the physical arm")
+    spend = limits.find("if (saved && raising) {")
+    require(-1 < save < spend and
+            limits.count("otaArmedUntilMs_ = 0;") == 1 and
+            spend < limits.find("otaArmedUntilMs_ = 0;") and
+            limits.count("otaUnverifiedAllowed_ = false;") == 1 and
+            spend < limits.find("otaUnverifiedAllowed_ = false;"),
+            "a saved raise of the maximum timer length must use up the press, after the save")
+    require("timer_.setMaximumDurationMs(settings.maxDurationMs());" in limits,
+            "the timer must follow the saved maximum timer length")
+    require(not re.search(r"setMaxDurationMs|setMaximumDurationMs|timer/limits", relay),
+            "the relay must not change the maximum timer length")
 
 
 def verify_shared_source() -> None:
@@ -535,6 +561,7 @@ def main() -> int:
     verify_v1(v1_image)
     verify_v2(v2_image)
     verify_shared_source()
+    verify_timer_limits(WEB_SOURCE, RELAY_SOURCE)
     print("dual-target release verification passed")
     describe("V1", v1_image, V1_MARKER, V1_MAXIMUM_IMAGE_SIZE)
     describe("V2", v2_image, V2_MARKER, V2_MAXIMUM_IMAGE_SIZE)

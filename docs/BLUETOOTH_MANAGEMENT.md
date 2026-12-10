@@ -217,10 +217,18 @@ responses are the ones documented in the [API](API.md).
 | `0x5a` | Turn Bluetooth off | `GET /api/v1/bluetooth/disable` | — |
 | `0x5b` | Suspend Wi-Fi/AP while Bluetooth is connected¹ | Bluetooth only | `{}`; no secret |
 | `0x5c` | Restore saved Wi-Fi/AP mode | Bluetooth only | `{}`; no secret |
+| `0x5d` | Maximum timer length² | `POST /api/v1/timer/limits` | — |
 
 ¹ Firmware advertising `wifi_disconnect_restore_supported: true` restores
 networking on disconnect or host reset. Earlier firmware keeps it suspended
 until an explicit resume or restart.
+
+² JSON `{"max_duration_ms":…}`, 1.1.0 and later. Only while the timer is
+open. Lowering needs no press; raising needs a short Reset press on the
+unlocked timer first (`403 reset_press_required` otherwise). The current limit
+is `max_duration_ms` in the status (`0x47`) and capabilities (`0x46`) replies
+and in the capabilities characteristic. Earlier firmware answers `0x5d` as an
+unknown opcode. The relay cannot change it.
 
 Changes that restart the timer (AP settings, rename, restart) reply first and
 restart about 1.5 seconds later, so the Bluetooth connection then drops. Joining

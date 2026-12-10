@@ -156,5 +156,166 @@ int main() {
   DeviceConfig policyReset;
   begin(policyReset);
   assert(!policyReset.updatesWithoutPress());
+
+  // Owner maximum timer length (record at offset 464: magic 4, version 2,
+  // reserved 2, max ms 4, checksum 4). 24 h unless a valid record says less.
+  constexpr uint32_t kDay = 24UL * 60UL * 60UL * 1000UL;
+  constexpr uint32_t kHour = 60UL * 60UL * 1000UL;
+  for (size_t i = 464; i < 464 + 16; ++i) fake::eeprom[i] = 0xFF;
+  DeviceConfig limitNever;
+  begin(limitNever);
+  assert(limitNever.maxDurationMs() == kDay);
+  // Out of range is refused without touching storage.
+  const auto beforeLimit = fake::eeprom;
+  assert(!limitNever.setMaxDurationMs(59999) && !limitNever.setMaxDurationMs(kDay + 1));
+  assert(!limitNever.setMaxDurationMs(0));
+  assert(limitNever.maxDurationMs() == kDay && fake::eeprom == beforeLimit);
+  assert(limitNever.setMaxDurationMs(kHour));
+  {
+    DeviceConfig limitSaved;
+    begin(limitSaved);
+    assert(limitSaved.maxDurationMs() == kHour);
+    assert(limitSaved.updatesWithoutPress() == policyReset.updatesWithoutPress());  // neighbour untouched
+    assert(limitSaved.pauseAllowed() && limitSaved.controlLockAllowed());
+  }
+  assert(limitNever.setMaxDurationMs(60000));  // the one-minute floor
+  {
+    DeviceConfig limitFloor;
+    begin(limitFloor);
+    assert(limitFloor.maxDurationMs() == 60000);
+  }
+  // A failed lower still applies, and is stored by the next save of anything.
+  assert(limitNever.setMaxDurationMs(2 * kHour));
+  fake::failEepromCommit = true;
+  assert(!limitNever.setMaxDurationMs(kHour));
+  assert(limitNever.maxDurationMs() == kHour);
+  fake::failEepromCommit = false;
+  assert(limitNever.setSessionControls(false, true));  // an unrelated real save
+  assert(limitNever.setSessionControls(true, true));
+  {
+    DeviceConfig limitLowered;
+    begin(limitLowered);
+    assert(limitLowered.maxDurationMs() == kHour);
+  }
+  // A failed raise is not applied and is not stored by a later save: still
+  // the lower value after restart.
+  fake::failEepromCommit = true;
+  assert(!limitNever.setMaxDurationMs(3 * kHour));
+  assert(limitNever.maxDurationMs() == kHour);
+  fake::failEepromCommit = false;
+  assert(limitNever.setSessionControls(true, false) && limitNever.setSessionControls(true, true));
+  {
+    DeviceConfig limitAfterRaise;
+    begin(limitAfterRaise);
+    assert(limitAfterRaise.maxDurationMs() == kHour);
+  }
+  // A failed lower, then a failed raise: the staged lower value survives.
+  assert(limitNever.setMaxDurationMs(4 * kHour));
+  fake::failEepromCommit = true;
+  assert(!limitNever.setMaxDurationMs(2 * kHour));
+  assert(!limitNever.setMaxDurationMs(5 * kHour));
+  assert(limitNever.maxDurationMs() == 2 * kHour);
+  fake::failEepromCommit = false;
+  assert(limitNever.setSessionControls(false, true) && limitNever.setSessionControls(true, true));
+  {
+    DeviceConfig limitStaged;
+    begin(limitStaged);
+    assert(limitStaged.maxDurationMs() == 2 * kHour);
+  }
+  // Saving the same value after a failed save retries the write.
+  fake::failEepromCommit = true;
+  assert(!limitNever.setMaxDurationMs(kHour));
+  fake::failEepromCommit = false;
+  assert(limitNever.maxDurationMs() == kHour);
+  assert(limitNever.setMaxDurationMs(kHour));  // not a no-op: the save is pending
+  {
+    DeviceConfig limitRetried;
+    begin(limitRetried);
+    assert(limitRetried.maxDurationMs() == kHour);
+  }
+  // Damaged or out-of-range records mean 24 h.
+  fake::eeprom[464 + 8] ^= 0x01;  // value changed, checksum no longer matches
+  {
+    DeviceConfig limitCorrupt;
+    begin(limitCorrupt);
+    assert(limitCorrupt.maxDurationMs() == kDay);
+  }
+  fake::eeprom[464 + 8] ^= 0x01;
+  fake::eeprom[464 + 6] = 1;  // reserved must be zero
+  {
+    DeviceConfig limitReserved;
+    begin(limitReserved);
+    assert(limitReserved.maxDurationMs() == kDay);
+  }
+  fake::eeprom[464 + 6] = 0;
+  {
+    DeviceConfig limitBack;
+    begin(limitBack);
+    assert(limitBack.maxDurationMs() == kHour);
+    assert(limitBack.setMaxDurationMs(60000));
+  }
+  {
+    // The test's CRC-32 matches the firmware's: a re-signed in-range value loads.
+    uint8_t* record = &fake::eeprom[464];
+    const uint32_t twoMinutes = 120000;
+    std::memcpy(record + 8, &twoMinutes, sizeof(twoMinutes));
+    uint32_t sum = 0xFFFFFFFFUL;
+    for (size_t i = 0; i < 12; ++i) {
+      sum ^= record[i];
+      for (int bit = 0; bit < 8; ++bit) sum = (sum >> 1) ^ (0xEDB88320UL & -(sum & 1UL));
+    }
+    sum = ~sum;
+    std::memcpy(record + 12, &sum, sizeof(sum));
+    DeviceConfig limitResigned;
+    begin(limitResigned);
+    assert(limitResigned.maxDurationMs() == 120000);
+  }
+  {
+    // A valid checksum over an out-of-range value is still refused.
+    uint8_t* record = &fake::eeprom[464];
+    const uint32_t tooShort = 59999;
+    std::memcpy(record + 8, &tooShort, sizeof(tooShort));
+    uint32_t sum = 0xFFFFFFFFUL;  // the firmware's CRC-32 over the first 12 bytes
+    for (size_t i = 0; i < 12; ++i) {
+      sum ^= record[i];
+      for (int bit = 0; bit < 8; ++bit) sum = (sum >> 1) ^ (0xEDB88320UL & -(sum & 1UL));
+    }
+    sum = ~sum;
+    std::memcpy(record + 12, &sum, sizeof(sum));
+    DeviceConfig limitShort;
+    begin(limitShort);
+    assert(limitShort.maxDurationMs() == kDay);
+    assert(limitShort.setMaxDurationMs(kHour));
+  }
+  // A factory reset restores 24 h; a failed one keeps the lower limit for
+  // this boot (it is never raised by a reset that did not save).
+  DeviceConfig limitReset;
+  begin(limitReset);
+  assert(limitReset.maxDurationMs() == kHour);
+  fake::failEepromCommit = true;
+  assert(!limitReset.factoryReset());
+  assert(limitReset.maxDurationMs() == kHour);
+  fake::failEepromCommit = false;
+  {
+    DeviceConfig limitAfterFailedReset;
+    begin(limitAfterFailedReset);
+#ifdef SMART_TIMER_HARDWARE_V2
+    // V2 journals the reset, so the next boot completes it: 24 h.
+    assert(limitAfterFailedReset.maxDurationMs() == kDay);
+    assert(limitAfterFailedReset.setMaxDurationMs(kHour));
+#else
+    assert(limitAfterFailedReset.maxDurationMs() == kHour);
+#endif
+  }
+  {
+    DeviceConfig limitResetting;
+    begin(limitResetting);
+    assert(limitResetting.maxDurationMs() == kHour);
+    assert(limitResetting.factoryReset());
+    assert(limitResetting.maxDurationMs() == kDay);
+  }
+  DeviceConfig limitAfterReset;
+  begin(limitAfterReset);
+  assert(limitAfterReset.maxDurationMs() == kDay);
   std::cout << "Settings storage failures, buffer rollback and atomic AP transition passed\n";
 }

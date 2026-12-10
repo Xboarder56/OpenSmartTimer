@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xboarder56.github.io/OpenSmartTimer/schemas/local/timer-limits-request.schema.json",
+  "title": "POST /api/v1/timer/limits request",
+  "type": "object",
+  "required": [
+    "max_duration_ms"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "max_duration_ms": {
+      "type": "integer",
+      "minimum": 60000,
+      "maximum": 86400000
+    }
+  }
+}

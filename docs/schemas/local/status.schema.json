@@ -53,7 +53,8 @@
     },
     "max_duration_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "The owner's maximum timer length (1.1.0 and later: 60000 to 86400000, 24 hours unless lowered). Earlier firmware always reports 86400000."
     },
     "api_version": {
       "const": "v1"

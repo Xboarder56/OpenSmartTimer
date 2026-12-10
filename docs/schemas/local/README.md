@@ -23,6 +23,8 @@ and are referenced with `$ref`.
 | [`timer-mutation-response.schema.json`](timer-mutation-response.schema.json) | Response of every timer mutation under `POST /api/v1/timer/*` |
 | [`timer-controls.schema.json`](timer-controls.schema.json) | `GET` and `POST /api/v1/timer/controls` |
 | [`timer-controls-request.schema.json`](timer-controls-request.schema.json) | `POST /api/v1/timer/controls` (request) |
+| [`timer-limits.schema.json`](timer-limits.schema.json) | `GET` and `POST /api/v1/timer/limits` |
+| [`timer-limits-request.schema.json`](timer-limits-request.schema.json) | `POST /api/v1/timer/limits` (request) |
 | [`wifi-scan-response.schema.json`](wifi-scan-response.schema.json) | `GET`/`POST /api/v1/wifi/scan` |
 | [`wifi-status.schema.json`](wifi-status.schema.json) | `GET /api/v1/wifi/status` |
 | [`wifi-ap.schema.json`](wifi-ap.schema.json) | `GET /api/v1/wifi/ap` |

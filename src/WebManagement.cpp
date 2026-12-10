@@ -48,6 +48,7 @@ RouteInfo routeInfo(WebApplication::ManagementRoute route) {
     case Route::OtaFinish:
     case Route::OtaAbort: return {"/api/v1/ota", false};
     case Route::OtaDownload: return {"/api/v1/ota/download", false};
+    case Route::TimerLimitsSet: return {"/api/v1/timer/limits", false};
   }
   return {"", false};
 }
@@ -103,6 +104,7 @@ WebApplication::ManagementReply WebApplication::manage(
       case ManagementRoute::OtaFinish: routeBluetoothOtaFinish(); break;
       case ManagementRoute::OtaAbort: routeBluetoothOtaAbort(); break;
       case ManagementRoute::OtaDownload: routeOtaDownload(); break;
+      case ManagementRoute::TimerLimitsSet: routeTimerLimitsSet(); break;
     }
   }
   if (reply.body.length() == 0) {

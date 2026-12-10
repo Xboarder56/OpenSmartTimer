@@ -1368,7 +1368,7 @@ struct Issued {
 struct Stats {
   uint64_t steps = 0, simulatedMs = 0, commands = 0, accepted = 0, starts = 0,
            expiries = 0, linkExpiries = 0, emergencyReleases = 0, userReleases = 0,
-           resets = 0, presses = 0, backstops = 0, wraps = 0;
+           resets = 0, presses = 0, backstops = 0, wraps = 0, limitChanges = 0;
 };
 
 class Soak {
@@ -1561,7 +1561,11 @@ class Soak {
     if (pick < 15) return static_cast<int32_t>(rng_.between(1, 2000));
     if (pick < 65) return static_cast<int32_t>(rng_.between(kSecond, 10 * kMinute));
     if (pick < 90) return static_cast<int32_t>(rng_.between(10 * kMinute, kMax));
-    if (pick < 94) return static_cast<int32_t>(kMax);
+    // At and just past the owner's maximum timer length, then the ceiling.
+    const uint32_t limit = timer_.ownerSettings().maxDurationMs;
+    if (pick < 92) return static_cast<int32_t>(kMax);
+    if (pick < 93) return static_cast<int32_t>(limit);
+    if (pick < 94) return static_cast<int32_t>(limit + 1);
     return static_cast<int32_t>(rng_.between(uint64_t{kMax} + 1, INT32_MAX));
   }
 
@@ -1687,6 +1691,7 @@ class Soak {
     const uint64_t now = timer_.board().now();
     const Shadow before = shadow_;
     const sim::OwnerSettings settings = timer_.ownerSettings();
+    CHECK(timer_.timer().maximumDurationMs() == settings.maxDurationMs);
 
     inCommand_ = true;
 #if defined(SMART_TIMER_HARDWARE_V2)
@@ -1784,6 +1789,7 @@ class Soak {
       case TimerCommandOp::Start:
         CHECK(before.state == TimerState::Open);
         CHECK(issued.value > 0 && static_cast<uint32_t>(issued.value) <= kMax);
+        CHECK(static_cast<uint32_t>(issued.value) <= settings.maxDurationMs);
         if (issued.link) CHECK(static_cast<uint64_t>(issued.value) <= issued.linkLifetime);
         shadow_.open();
         shadow_.state = TimerState::Running;
@@ -1821,6 +1827,8 @@ class Soak {
           return;
         }
         CHECK(adjusted <= static_cast<int64_t>(kMax));
+        // Lengthening stays within the owner's limit; shortening is never refused.
+        if (issued.value > 0) CHECK(adjusted <= static_cast<int64_t>(settings.maxDurationMs));
         if (issued.link && issued.value > 0) {
           CHECK(static_cast<uint64_t>(adjusted) <= issued.linkLifetime);
         }
@@ -1859,7 +1867,16 @@ class Soak {
         setEmergency(false);
       }
     } else if (pick < 675) {
-      timer_.setOwnerSettings({rng_.percent(70), rng_.percent(70)});
+      // The maximum timer length changes only while the timer is open (the
+      // route refuses otherwise), to the ceiling or anything from 1 minute.
+      sim::OwnerSettings next{rng_.percent(70), rng_.percent(70),
+                              timer_.ownerSettings().maxDurationMs};
+      if (timer_.timer().isOpen() && rng_.percent(40)) {
+        next.maxDurationMs = rng_.percent(40)
+            ? kMax : static_cast<uint32_t>(rng_.between(kMinute, kMax));
+        ++stats_.limitChanges;
+      }
+      timer_.setOwnerSettings(next);
     } else if (pick < 680) {
       boot(static_cast<uint32_t>(rng_.below(3 * kSecond)));
     } else if (pick < 685) {
@@ -1987,7 +2004,7 @@ void runSoak() {
       "virtual timer %s: soak passed, %zu seeds x %llu steps, %.1f simulated days, "
       "%llu commands (%llu accepted, %llu starts), %llu expiries, %llu link limits, "
       "%llu emergency releases, %llu emergency presses, %llu boots (%llu near the "
-      "millis wrap), %llu backstop releases\n",
+      "millis wrap), %llu backstop releases, %llu limit changes\n",
       VARIANT, seeds.size(), static_cast<unsigned long long>(steps),
       static_cast<double>(stats.simulatedMs) / 86400000.0,
       static_cast<unsigned long long>(stats.commands),
@@ -1999,5 +2016,6 @@ void runSoak() {
       static_cast<unsigned long long>(stats.presses),
       static_cast<unsigned long long>(stats.resets),
       static_cast<unsigned long long>(stats.wraps),
-      static_cast<unsigned long long>(stats.backstops));
+      static_cast<unsigned long long>(stats.backstops),
+      static_cast<unsigned long long>(stats.limitChanges));
 }

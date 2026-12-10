@@ -59,6 +59,8 @@ enum class TimerEventType : uint8_t {
 
 // Longest name a local HTTP client may report (X-OST-Client), plus the NUL.
 constexpr size_t kEventClientSize = 17;
+// Shortest owner maximum timer length: one minute.
+constexpr uint32_t kMinimumMaximumDurationMs = 60000;
 
 struct TimerEvent {
   uint32_t atMs;
@@ -110,6 +112,12 @@ class TimerController {
   // Saved owner settings, applied at boot and when the owner changes them.
   // They never alter a session in progress: an existing pause or lock stays.
   void setControlPolicy(bool allowPause, bool allowSeal);
+  // The owner's maximum timer length, clamped to [kMinimumMaximumDurationMs,
+  // Hardware::kMaximumDurationMs]. It limits starts and lengthening only:
+  // shortening and release are never refused because of it, and a session
+  // already running keeps its time.
+  void setMaximumDurationMs(uint32_t maximumMs);
+  uint32_t maximumDurationMs() const { return maximumDurationMs_; }
   // A share link that starts, extends, pauses or seals the current session
   // limits how long it may stay locked: at untilMs the timer opens by itself,
   // like expiry, even if paused or sealed. Several links keep the latest
@@ -158,6 +166,8 @@ class TimerController {
   bool sealed_ = false;
   bool pauseAllowed_ = true;
   bool sealAllowed_ = true;
+  // Hardware::kMaximumDurationMs (24 h), checked in TimerController.cpp.
+  uint32_t maximumDurationMs_ = 24UL * 60UL * 60UL * 1000UL;
   bool emergencyInputActive_ = false;
   bool holdLimited_ = false;
   uint32_t holdLimitMs_ = 0;

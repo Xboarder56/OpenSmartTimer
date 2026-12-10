@@ -46,12 +46,12 @@ void WebApplication::registerModernRoutes() {
     }
     if (randomDuration) {
       if (minimum == 0 || maximum < minimum ||
-          maximum > Hardware::kMaximumDurationMs) {
+          maximum > timer_.maximumDurationMs()) {
         sendError(400, "invalid random range", "invalid_random_range");
         return;
       }
-    } else if (duration == 0 || duration > Hardware::kMaximumDurationMs) {
-      sendError(400, "duration must be between 1 ms and 24 hours",
+    } else if (duration == 0 || duration > timer_.maximumDurationMs()) {
+      sendError(400, "duration must be between 1 ms and the maximum timer length",
                 "invalid_duration");
       return;
     }
@@ -200,6 +200,10 @@ void WebApplication::registerModernRoutes() {
     if (allowRequest(false)) sendOtaSettings();
   });
   server_.on("/api/v1/ota/settings", HTTP_POST, [this]() { routeOtaSettingsSet(); });
+  server_.on("/api/v1/timer/limits", HTTP_GET, [this]() {
+    if (allowRequest(false)) sendTimerLimits();
+  });
+  server_.on("/api/v1/timer/limits", HTTP_POST, [this]() { routeTimerLimitsSet(); });
 
   registerOtaRoute("/api/v1/ota");
 #if defined(SMART_TIMER_HARDWARE_V2)
@@ -444,7 +448,7 @@ void WebApplication::sendTimerCommandError(const char* action,
       return;
     case TimerCommandResult::InvalidDuration:
       if (start) {
-        sendError(400, "duration must be between 1 ms and 24 hours",
+        sendError(400, "duration must be between 1 ms and the maximum timer length",
                   "invalid_duration");
       } else {
         sendError(400, "invalid adjustment", "invalid_adjustment");
@@ -599,6 +603,72 @@ void WebApplication::routeOtaSettingsSet() {
   }
   recordChange();
   sendOtaSettings();
+}
+
+void WebApplication::sendTimerLimits() {
+  String body = "{\"max_duration_ms\":";
+  body += String(timer_.maximumDurationMs());
+  body += ",\"min_limit_ms\":";
+  body += String(kMinimumMaximumDurationMs);
+  body += ",\"ceiling_ms\":";
+  body += String(Hardware::kMaximumDurationMs);
+  body += "}";
+  sendJson(200, body);
+}
+
+// Owner's maximum timer length (docs/API.md). It changes only while the timer
+// is open, so a running session keeps its time. Lowering needs no press;
+// raising needs the physical Reset arm (never the saved "Update without
+// pressing Reset" waiver). Local HTTP and Bluetooth management only; the
+// relay has no route here.
+void WebApplication::routeTimerLimitsSet() {
+  if (!allowRequest(true)) {
+    return;
+  }
+  uint32_t requested = 0;
+  if (!HttpRequestFields::unsignedInteger(requestValue("max_duration_ms").c_str(), requested) ||
+      requested < kMinimumMaximumDurationMs || requested > Hardware::kMaximumDurationMs) {
+    sendError(400, "max_duration_ms must be between 60000 and 86400000",
+              "invalid_duration");
+    return;
+  }
+  if (!timer_.isOpen()) {
+    sendError(409, "the maximum timer length changes only while the timer is open",
+              "timer_active");
+    return;
+  }
+  DeviceConfig& settings = network_.settings();
+  const uint32_t nowMs = millis();
+  const uint32_t previous = timer_.maximumDurationMs();
+  const bool raising = requested > settings.maxDurationMs();
+  if (raising && !otaArmed(nowMs)) {
+    sendError(403, "briefly press Reset on the unlocked timer, then save",
+              "reset_press_required");
+    return;
+  }
+  const bool saved = settings.setMaxDurationMs(requested);
+  // A failed lower still applies until restart; a failed raise does not.
+  timer_.setMaximumDurationMs(settings.maxDurationMs());
+  if (saved && raising) {
+    // A saved raise spends the Reset press that allowed it.
+    otaArmedUntilMs_ = 0;
+    otaUnverifiedAllowed_ = false;
+  }
+  if (timer_.maximumDurationMs() != previous) {
+    timer_.recordEvent(TimerEventType::MaxDurationChanged, nowMs,
+                       static_cast<int32_t>(timer_.maximumDurationMs()));
+  }
+  if (!saved) {
+    if (raising) {
+      sendError(503, "could not save settings; previous settings retained",
+                "storage_failed");
+    } else {
+      sendError(503, "lowered until restart, but could not be saved; try again",
+                "storage_failed");
+    }
+    return;
+  }
+  sendTimerLimits();
 }
 
 // Local owner setting. A session in progress keeps whatever pause or lock it

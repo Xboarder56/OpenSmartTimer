@@ -22,7 +22,8 @@
     },
     "max_duration_ms": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "The owner's maximum timer length (1.1.0 and later: 60000 to 86400000, 24 hours unless lowered). Earlier firmware always reports 86400000."
     },
     "hardware_model": {
       "$ref": "common.schema.json#/$defs/HardwareModel"
@@ -50,7 +51,7 @@
       "additionalProperties": {
         "type": "boolean"
       },
-      "description": "Boolean per feature flag. Documented flags include pause, adjust, adjust_operation_id, mutation_operation_id, session_id, session_precondition, boot_precondition, wifi_disconnect_diagnostics, station_mac, release_alias, event_cursor, mdns_discovery, random_duration, lock_controls, wifi_scan, wifi_async_scan, wifi_staged_credentials, device_name, identify_led, diagnostics, event_history, emergency_input_status, ap_configuration, ap_wpa2, sse, sse_opt_in, sse_ui_auto_connect, ota, legacy_api, bluetooth_low_energy, bluetooth_read_only, bluetooth_control, bluetooth_authenticated_control, bluetooth_notifications, bluetooth_peer_discovery, bluetooth_peer_control, bluetooth_bonding, bluetooth_command_integrity, bluetooth_physical_pairing, bluetooth_event_notifications, bluetooth_event_replay, bluetooth_pairing_commit, bluetooth_identify, bluetooth_system_information. Unknown flags may be added over time."
+      "description": "Boolean per feature flag. Documented flags include pause, adjust, adjust_operation_id, mutation_operation_id, session_id, session_precondition, boot_precondition, wifi_disconnect_diagnostics, station_mac, release_alias, event_cursor, mdns_discovery, max_duration_setting, random_duration, lock_controls, wifi_scan, wifi_async_scan, wifi_staged_credentials, device_name, identify_led, diagnostics, event_history, emergency_input_status, ap_configuration, ap_wpa2, sse, sse_opt_in, sse_ui_auto_connect, ota, legacy_api, bluetooth_low_energy, bluetooth_read_only, bluetooth_control, bluetooth_authenticated_control, bluetooth_notifications, bluetooth_peer_discovery, bluetooth_peer_control, bluetooth_bonding, bluetooth_command_integrity, bluetooth_physical_pairing, bluetooth_event_notifications, bluetooth_event_replay, bluetooth_pairing_commit, bluetooth_identify, bluetooth_system_information. Unknown flags may be added over time."
     },
     "limits": {
       "type": "object",
