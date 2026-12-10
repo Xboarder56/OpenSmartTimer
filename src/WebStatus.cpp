@@ -627,7 +627,9 @@ void WebApplication::sendEvents() {
                          oldest != 0 && after < oldest &&
                          oldest - after > 1;
   String body;
-  body.reserve(3600);
+  // 2800 for 16 events, plus a reported name on each: ,"client":"" and up
+  // to 16 characters (32 only if every one needed escaping; String grows).
+  body.reserve(2800 + 16 * 28);
   body = "{\"boot_id\":\"" + currentBootId + "\"";
   body += ",\"oldest_event_id\":" + String(oldest);
   body += ",\"latest_event_id\":" + String(latest);
@@ -659,8 +661,9 @@ void WebApplication::sendEvents() {
     body += ",\"bluetooth_app_id\":" + String(event.bluetoothAppId);
     body += ",\"via_share_link\":" + String(event.viaShareLink ? "true" : "false");
 #endif
-    if (event.client[0] != '\0') {
-      body += ",\"client\":\"" + jsonEscape(String(event.client)) + "\"";
+    const char* client = timer_.eventClient(event);
+    if (client[0] != '\0') {
+      body += ",\"client\":\"" + jsonEscape(String(client)) + "\"";
     }
     if (event.type == TimerEventType::WifiDisconnected) {
       body += ",\"wifi_disconnect_reason\":" + String(event.valueMs);

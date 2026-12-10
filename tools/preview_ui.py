@@ -12,6 +12,7 @@ import re
 import runpy
 import secrets
 import tempfile
+import threading
 import time
 
 
@@ -46,6 +47,8 @@ class PreviewState:
         self.ota_without_press = False
         # The owner's maximum timer length (POST /api/v1/timer/limits).
         self.max_duration_ms = MAX_DURATION_MS
+        # A saved maximum that could not be read (--demo-max-recovered).
+        self.max_duration_recovered = False
         self.download = None
         self.hardware_v2 = bool(hardware_v2)
         self.sse_client_limit = 3 if self.hardware_v2 else 2  # matches the firmware
@@ -95,7 +98,9 @@ class PreviewState:
             "state": "open", "sealed": False,
             "emergency_input_active": False, "session_sequence": 0,
         }]
-        self.request_client = ""
+        # X-OST-Client of the request being handled, per handler thread:
+        # ThreadingHTTPServer runs requests concurrently.
+        self._request = threading.local()
         self.recent_operations = {}
         self.recent_operation_order = []
         self.bluetooth_initialized = False
@@ -238,8 +243,17 @@ class PreviewState:
             self.deadline = time.monotonic() + self.remaining_ms / 1000
         self.event("adjusted", delta_ms)
 
+    @property
+    def request_client(self):
+        return getattr(self._request, "client", "")
+
+    @request_client.setter
+    def request_client(self, value):
+        self._request.client = value
+
     def timer_limits(self):
-        return {"max_duration_ms": self.max_duration_ms, "min_limit_ms": 60000, "ceiling_ms": MAX_DURATION_MS}
+        return {"max_duration_ms": self.max_duration_ms, "min_limit_ms": 60000, "ceiling_ms": MAX_DURATION_MS,
+                "recovered": self.max_duration_recovered}
 
     def snapshot(self):
         self.update()
@@ -437,7 +451,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             if urlparse(self.path).query:
                 raise ValueError("Do not mix JSON and query fields")
             strings = {"ssid", "password", "security", "name", "operation_id", "if_boot_id", "if_session_id"}
-            numbers = {"duration_ms", "min_ms", "max_ms", "delta_ms", "image_size", "max_duration_ms"}
+            numbers = {"duration_ms", "min_ms", "max_ms", "delta_ms", "image_size", "max_duration_ms", "if_max_duration_ms"}
             booleans = {"use_device_name", "keep_password", "standalone", "sealed", "allow_pause", "allow_control_lock", "without_press"}
             for key, value in values.items():
                 if key == "if_session_id" and value is None:
@@ -998,8 +1012,16 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     self.send_error_json("max_duration_ms must be between 60000 and 86400000", 400, "invalid_duration")
                     return
                 requested = int(requested)
+                expected = str(values.get("if_max_duration_ms", ""))
+                if expected and not expected.isdigit():
+                    self.send_error_json("if_max_duration_ms must be an integer", 400, "invalid_duration")
+                    return
                 if STATE.state != "open":
                     self.send_error_json("Timer limits can only be changed while the timer is open", 409, "timer_active")
+                    return
+                if expected and int(expected) != STATE.max_duration_ms:
+                    self.send_json({"error": "the maximum timer length has changed", "code": "max_duration_changed",
+                                    "state": STATE.state, "max_duration_ms": STATE.max_duration_ms}, 409)
                     return
                 raising = requested > STATE.max_duration_ms
                 if raising and not STATE.ota_armed:
@@ -1010,6 +1032,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 if requested != STATE.max_duration_ms:
                     STATE.max_duration_ms = requested
                     STATE.event("max_duration_changed", requested)
+                STATE.max_duration_recovered = False
                 STATE.state_revision += 1
                 self.send_json(STATE.timer_limits())
                 return
@@ -1274,6 +1297,8 @@ def main():
                         help="V2: simulate an on-device update download (release_version 9.9.9 fails)")
     parser.add_argument("--demo-ota-armed", action="store_true",
                         help="Start as if Reset had been pressed (uploads stay disabled)")
+    parser.add_argument("--demo-max-recovered", action="store_true",
+                        help="Start as if the saved maximum timer length could not be read (1 minute)")
     parser.add_argument("--minified", action="store_true",
                         default=os.environ.get("OST_PREVIEW_MINIFIED") == "1",
                         help="Serve web/ as the firmware embeds it, minified (also OST_PREVIEW_MINIFIED=1)")
@@ -1283,6 +1308,9 @@ def main():
     STATE = PreviewState(hardware_v2=args.v2)
     STATE.download_demo = args.v2 and args.demo_download
     STATE.ota_armed = args.demo_ota_armed
+    if args.demo_max_recovered:
+        STATE.max_duration_ms = 60000
+        STATE.max_duration_recovered = True
     server = ThreadingHTTPServer(("127.0.0.1", args.port), PreviewHandler)
     print(f"Smart Timer {'V2' if args.v2 else 'V1'} UI preview{' (minified)' if args.minified else ''}: "
           f"http://127.0.0.1:{args.port}")

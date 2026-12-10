@@ -321,7 +321,7 @@ bool HttpRequestFields::validateForRoute(const char* route) {
       allowed = true; expected = Type::Boolean;
     } else if (at("/api/v1/timer/controls") && (is("allow_pause") || is("allow_control_lock"))) {
       allowed = true; expected = Type::Boolean;
-    } else if (at("/api/v1/timer/limits") && is("max_duration_ms")) {
+    } else if (at("/api/v1/timer/limits") && (is("max_duration_ms") || is("if_max_duration_ms"))) {
       allowed = true; expected = Type::Integer;
     } else if (at("/api/v1/wifi/configure") && (is("ssid") || is("password"))) {
       allowed = true;

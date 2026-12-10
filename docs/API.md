@@ -107,7 +107,11 @@ records, and the timer page shows it in Recent activity as the name the client
 reported. It is unauthenticated and display-only: any client can send any name,
 and it grants nothing. After trimming spaces and tabs it must be 1–16 printable
 ASCII characters; any other value is ignored without rejecting the request.
-Bluetooth, relay, expiry, emergency and boot events never carry it.
+Bluetooth, relay, expiry, emergency and boot events never carry it, and neither
+do firmware-upload events (`POST /api/v1/ota` does not read the header). The
+timer keeps up to four recent names; when a fifth arrives, older events that
+used the name it replaces lose their `client` field rather than show another
+name.
 
 JSON Schema files for the core local API live under
 [`schemas/local/`](schemas/local/); covered endpoint sections link to their
@@ -250,7 +254,7 @@ Response fields:
 | `sealed` | `true` when software controls are locked for the session |
 | `pause_allowed` | `false` when the owner has switched pause off; pause then returns `409 control_disabled` (the legacy `/pause` returns `409` with body `failed`) |
 | `control_lock_allowed` | `false` when the owner has switched control locking off; lock-controls then returns `409 control_disabled` (the legacy `/setLockMode` returns `409` with body `failed`) |
-| `max_duration_ms` | The owner's [maximum timer length](#maximum-timer-length): the longest start, and the most time an adjustment may leave. 24 hours unless lowered |
+| `max_duration_ms` | The owner's [maximum timer length](#maximum-timer-length): the longest start, and the most time an adjustment may leave on the countdown. 24 hours unless lowered. It does not limit the total time locked |
 | `emergency_input_active` | `true` while the physical accessory circuit is asserted; outputs are open and start/resume/positive adjust are blocked |
 | `last_release_reason` | `boot`, `expired`, `user`, `emergency`, `adjusted_to_zero`, or `share_link_expired` (V2 relay: the share link holding the session expired) |
 | `share_link_limit_ms` | `null`, or ms until the timer opens by itself because the share link that started, extended, paused or sealed this session expires (V2 relay) |
@@ -495,41 +499,53 @@ Response schema (GET and POST): [`schemas/local/timer-limits.schema.json`](schem
 Request schema: [`schemas/local/timer-limits-request.schema.json`](schemas/local/timer-limits-request.schema.json).
 
 Firmware 1.1.0 and later let the owner set a maximum timer length from one
-minute up to the 24-hour ceiling. Starts (fixed or random) longer than it
-return `400 invalid_duration`, and adjustments that would leave more than it
-return `409 maximum_duration_reached`. Deducting time and unlocking are never
-refused because of it. Status and capabilities report it as
-`max_duration_ms`.
+minute up to the 24-hour ceiling. It caps the time left on the countdown at
+any moment, like the built-in 24-hour limit: starts (fixed or random) longer
+than it return `400 invalid_duration`, and adjustments that would leave more
+than it return `409 maximum_duration_reached`. It does not cap the total time
+a session stays locked: adding time again after some has run down, and
+pausing, can keep the lock closed longer than the maximum. Deducting time and
+unlocking are never refused because of it. Status and capabilities report it
+as `max_duration_ms`.
 
 ```sh
 curl http://smarttimer.local/api/v1/timer/limits
 curl -X POST -H 'Content-Type: application/json' \
-  -d '{"max_duration_ms":7200000}' \
+  -d '{"max_duration_ms":7200000,"if_max_duration_ms":3600000}' \
   http://smarttimer.local/api/v1/timer/limits
 ```
 
 ```json
-{"max_duration_ms": 7200000, "min_limit_ms": 60000, "ceiling_ms": 86400000}
+{"max_duration_ms": 7200000, "min_limit_ms": 60000, "ceiling_ms": 86400000, "recovered": false}
 ```
+
+`recovered` is `true` when a saved maximum was found but could not be read
+back (damaged, or V2 storage failed): the timer then uses the one-minute floor
+until the owner saves a value, which clears it. A record that was never saved,
+or one erased completely, means 24 hours and is not reported.
 
 The checks run in this order:
 
-1. `max_duration_ms` must be an integer from 60000 to 86400000, otherwise
-   `400 invalid_duration`.
+1. `max_duration_ms` must be an integer from 60000 to 86400000, and the
+   optional `if_max_duration_ms` an integer, otherwise `400 invalid_duration`.
 2. The timer must be open (`409 timer_active` otherwise), so a running session
    keeps its time.
-3. Lowering needs no press. Raising needs a short Reset press on the unlocked
+3. If `if_max_duration_ms` is present and is not the timer's current maximum,
+   nothing changes and the reply is `409 max_duration_changed` with the
+   current value in `max_duration_ms`. Send the value the client decided
+   against, so a stale copy cannot turn a lower into a raise.
+4. Lowering needs no press. Raising needs a short Reset press on the unlocked
    timer first, otherwise `403 reset_press_required`; "Update without pressing
    Reset" does not replace that press. A saved raise uses the press up, so an
    update needs another one.
-4. A failed save returns `503 storage_failed`. A lower value still applies
+5. A failed save returns `503 storage_failed`. A lower value still applies
    until restart, and is written by the next successful save of any setting;
    a higher value is not applied.
 
 Saving the current value changes nothing and does not use up a press. Each
 change adds a `max_duration_changed` event with the new limit in `value_ms`.
-A missing or damaged saved value means 24 hours, and the ten-second factory
-reset restores 24 hours. Bluetooth management can change it with opcode
+A value that was never saved means 24 hours, a damaged one means one minute
+(`recovered`), and the ten-second factory reset restores 24 hours. Bluetooth management can change it with opcode
 `0x5d`; share links cannot change it.
 
 ## Wi-Fi operations

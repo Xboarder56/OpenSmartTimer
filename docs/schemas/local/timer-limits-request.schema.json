@@ -12,6 +12,12 @@
       "type": "integer",
       "minimum": 60000,
       "maximum": 86400000
+    },
+    "if_max_duration_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Optional: the maximum the client last read. If it is not the timer's current value, nothing changes and the reply is 409 max_duration_changed with the current max_duration_ms."
     }
   }
 }

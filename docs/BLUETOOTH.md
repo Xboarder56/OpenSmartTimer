@@ -291,7 +291,7 @@ sizes.
 | 1 | 1 | Operation bitmap: bit 0 fixed start, 1 random start, 2 release, 3 pause, 4 resume, 5 adjust, 6 lock controls, 7 identify (`0xff`) |
 | 2 | 1 | Security/transport bitmap: bit 0 encrypted link, 1 bonding, 2 application authentication, 3 command MAC/counter, 4 status notify, 5 event notify/replay, 6 physical pairing plus commit, 7 authenticated system information (`0xff`) |
 | 3 | 1 | Inbound connection limit, `1` |
-| 4 | 4 | Maximum duration milliseconds |
+| 4 | 4 | Maximum duration milliseconds: the owner's maximum timer length (24 hours unless lowered). It can change while connected; read the characteristic again, or follow `max_duration_changed` events. Readable without pairing |
 | 8 | 4 | Periodic status interval milliseconds |
 | 12 | 4 | Physical pairing window milliseconds |
 | 16 | 1 | Command frame bytes, `32` |

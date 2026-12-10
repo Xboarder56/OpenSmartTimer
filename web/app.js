@@ -1361,19 +1361,22 @@
 
   // Lowering saves at once. Raising needs the Reset press the timer just saw
   // (the timer enforces it and uses the press up), and a confirmation here.
-  async function saveMaxDuration(value) {
+  // `expected` is the maximum this page decided against; the timer refuses
+  // the save if its own value has changed since (max_duration_changed).
+  async function saveMaxDuration(value, expected) {
     maxDurationBusy = true;
     updateControls();
     const message = (text, state = '', values) => { $('maxDurationMessage').dataset.state = state; setText('maxDurationMessage', t(text, values)); };
     message('Saving…', 'busy');
     try {
-      const saved = await mutate('/api/v1/timer/limits', { max_duration_ms: value });
+      const saved = await mutate('/api/v1/timer/limits', { max_duration_ms: value, if_max_duration_ms: expected });
       if (status) status.max_duration_ms = saved.max_duration_ms;
       message('Maximum timer length saved', 'ok');
     } catch (error) {
       message(error.code === 'reset_press_required' ? 'Briefly press Reset on the unlocked timer, then save.'
         : error.code === 'timer_active' ? 'Unlock the timer first.'
-        : error.code === 'storage_failed' && value < maxDurationMs() ? 'Lowered until the timer restarts, but it could not be saved. Try again.'
+        : error.code === 'max_duration_changed' ? 'The maximum changed on the timer. Check it and save again.'
+        : error.code === 'storage_failed' && value < expected ? 'Lowered until the timer restarts, but it could not be saved. Try again.'
         : 'Could not save the setting. Nothing was changed.', 'error');
       try {
         const current = await request('/api/v1/timer/limits');
@@ -1395,7 +1398,8 @@
       setText('maxDurationMessage', t('Choose between 1 minute and 24 hours.'));
       return;
     }
-    if (value <= maxDurationMs()) { saveMaxDuration(value); return; }
+    const expected = maxDurationMs();
+    if (value <= expected) { saveMaxDuration(value, expected); return; }
     if (!status || !status.ota_armed) {
       $('maxDurationMessage').dataset.state = 'error';
       setText('maxDurationMessage', t('Briefly press Reset on the unlocked timer, then save.'));
@@ -1404,10 +1408,10 @@
     openConfirm({
       eyebrow: 'Safety',
       title: 'Raise the maximum timer length?',
-      message: 'Sessions up to the new maximum will be accepted from every page, app and share link.',
+      message: 'Every page, app and share link can then set the countdown up to the new maximum.',
       safety: 'This uses up the Reset press, so a firmware update needs another one. Lowering the maximum never needs a press.',
       accept: 'Raise',
-      action: () => saveMaxDuration(value),
+      action: () => saveMaxDuration(value, expected),
     });
   });
   document.querySelectorAll('[data-adjust]').forEach((button) => {
@@ -1754,7 +1758,7 @@
       label += ` · ${appLabel}`;
     }
     // Reported by the client itself; the timer does not verify it.
-    if (event.client) label += ` · ${t('reported by {name}', { name: event.client })}`;
+    if (event.client) label += ` · ${t('reported by “{name}”', { name: event.client })}`;
     return label;
   }
 
@@ -2920,6 +2924,14 @@
   request('/api/v1/timer/controls').then((controls) => {
     if (controls && controls.recovered) {
       setText('sessionControlsMessage', t('The saved session controls were damaged, so both were switched off. Change either switch to save your choice.'));
+    }
+  }).catch(() => {});
+  // A saved maximum that could not be read back means one minute until the
+  // owner saves a value again.
+  request('/api/v1/timer/limits').then((limits) => {
+    if (limits && limits.recovered && !maxDurationBusy) {
+      $('maxDurationMessage').dataset.state = 'error';
+      setText('maxDurationMessage', t('The saved maximum could not be read, so it was set to 1 minute. Set it again.'));
     }
   }).catch(() => {});
   updateNotice = window.SmartTimerUpdates.notice({

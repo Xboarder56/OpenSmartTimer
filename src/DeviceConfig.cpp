@@ -55,7 +55,7 @@ void DeviceConfig::begin() {
     createAccessPointDefaults();
     recoverControlsOff();  // the owner's saved choice is unknown: fewer holds
     createUpdatePolicyDefaults();  // unknown: require the Reset press
-    createMaxDurationRecord(kMaxDurationCeilingMs);  // unknown: 24 h, as before
+    recoverMaxDurationFloor();  // unknown: the shortest maximum, reported
     return false;
   }
   storageHealthy_ = true;
@@ -127,15 +127,20 @@ void DeviceConfig::begin() {
   }
   openSmartTimerStorage.get(kMaxDurationOffset, maxDuration_);
   maxDurationUnsaved_ = false;
-  if (maxDuration_.magic != kMaxDurationMagic ||
-      maxDuration_.version != kMaxDurationVersion || maxDuration_.reserved != 0 ||
-      maxDuration_.maxMs < kMaxDurationFloorMs ||
-      maxDuration_.maxMs > kMaxDurationCeilingMs ||
-      maxDuration_.checksum != checksum(reinterpret_cast<const uint8_t*>(&maxDuration_),
-                                        sizeof(maxDuration_) - sizeof(maxDuration_.checksum))) {
-    // Never saved or unreadable: the 24 h ceiling, as in every earlier
-    // build. Nothing is written until the owner changes the setting.
+  maxDurationRecovered_ = false;
+  if (maxDuration_.magic != kMaxDurationMagic) {
+    // Never saved (first boot or an upgrade): the 24 h ceiling, as in every
+    // earlier build. Nothing is written until the owner changes the setting.
     createMaxDurationRecord(kMaxDurationCeilingMs);
+  } else if (maxDuration_.version != kMaxDurationVersion || maxDuration_.reserved != 0 ||
+             maxDuration_.maxMs < kMaxDurationFloorMs ||
+             maxDuration_.maxMs > kMaxDurationCeilingMs ||
+             maxDuration_.checksum != checksum(reinterpret_cast<const uint8_t*>(&maxDuration_),
+                                               sizeof(maxDuration_) - sizeof(maxDuration_.checksum))) {
+    // A saved maximum that no longer reads back: the owner chose some limit,
+    // so use the shortest one and report it. Nothing is written until the
+    // owner saves a value.
+    recoverMaxDurationFloor();
   }
 #if defined(SMART_TIMER_HARDWARE_V2)
   static_assert(kControlsOffset + sizeof(StoredControls) <= kBluetoothOffset,
@@ -474,14 +479,23 @@ bool DeviceConfig::setUpdatesWithoutPress(bool enabled) {
   return false;
 }
 
+void DeviceConfig::recoverMaxDurationFloor() {
+  createMaxDurationRecord(kMaxDurationFloorMs);
+  maxDurationRecovered_ = true;
+}
+
 bool DeviceConfig::setMaxDurationMs(uint32_t maxMs) {
   if (maxMs < kMaxDurationFloorMs || maxMs > kMaxDurationCeilingMs) return false;
-  if (maxDuration_.maxMs == maxMs && !maxDurationUnsaved_) return true;
+  // After a recovery, always write so the damaged record is replaced.
+  if (maxDuration_.maxMs == maxMs && !maxDurationUnsaved_ && !maxDurationRecovered_) {
+    return true;
+  }
   const StoredMaxDuration previous = maxDuration_;
   createMaxDurationRecord(maxMs);
   openSmartTimerStorage.put(kMaxDurationOffset, maxDuration_);
   if (commitStorage()) {
     maxDurationUnsaved_ = false;
+    maxDurationRecovered_ = false;
     return true;
   }
   // A lower limit that could not be saved still applies until restart and
@@ -575,6 +589,7 @@ bool DeviceConfig::factoryReset() {
   }
   updatePolicyUnsaved_ = false;
   maxDurationUnsaved_ = false;
+  maxDurationRecovered_ = false;
 #if defined(SMART_TIMER_HARDWARE_V2)
   resetting.resetPending = 0;
   if (!saveBluetoothApps(resetting)) { storageHealthy_ = false; lastSaveFailed_ = true; return false; }

@@ -59,6 +59,9 @@ enum class TimerEventType : uint8_t {
 
 // Longest name a local HTTP client may report (X-OST-Client), plus the NUL.
 constexpr size_t kEventClientSize = 17;
+// Distinct reported names kept for Recent activity, and the index meaning none.
+constexpr uint8_t kEventClientNames = 4;
+constexpr uint8_t kNoEventClient = 0xFF;
 // Shortest owner maximum timer length: one minute.
 constexpr uint32_t kMinimumMaximumDurationMs = 60000;
 
@@ -75,9 +78,10 @@ struct TimerEvent {
   uint32_t bluetoothAppId = 0;
   bool viaShareLink = false;  // recorded while applying a share-link command
 #endif
-  // Name the local HTTP client reported (X-OST-Client) when it made this
-  // change; unauthenticated and display-only. Empty for every other source.
-  char client[kEventClientSize] = {};
+  // Slot of the name the local HTTP client reported (X-OST-Client) when it
+  // made this change, read with TimerController::eventClient();
+  // unauthenticated and display-only. kNoEventClient for every other source.
+  uint8_t clientIndex = kNoEventClient;
 };
 
 struct TimerSnapshot {
@@ -146,6 +150,8 @@ class TimerController {
   // The name a local HTTP client reported, attached to the events its request
   // records. Null or "" clears it. Set through TimerEventClientScope only.
   void setEventClient(const char* name);
+  // The reported name an event carries, or "" when it has none.
+  const char* eventClient(const TimerEvent& event) const;
   static const char* eventName(TimerEventType type);
   static const char* releaseReasonName(ReleaseReason reason);
 
@@ -178,6 +184,10 @@ class TimerController {
   bool shareLinkEvent_ = false;
 #endif
   char eventClient_[kEventClientSize] = {};
+  // Recent reported names; events hold an index into this table. A slot is
+  // reused only after every event still pointing at it has been cleared.
+  char clientNames_[kEventClientNames][kEventClientSize] = {};
+  uint8_t clientSlotFor(uint8_t newest);
   uint8_t eventStart_ = 0;
   uint8_t eventCount_ = 0;
   uint32_t eventRevision_ = 0;

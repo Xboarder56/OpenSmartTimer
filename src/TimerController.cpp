@@ -5,6 +5,13 @@
 #include "DeadlineBackstop.h"
 #include "Hardware.h"
 
+// Recent activity is kept in RAM on both models; keep each entry small.
+#if defined(SMART_TIMER_HARDWARE_V2)
+static_assert(sizeof(TimerEvent) == 28, "V2 TimerEvent size");
+#else
+static_assert(sizeof(TimerEvent) == 24, "V1 TimerEvent size");
+#endif
+
 namespace {
 // Releases the timer makes on its own, and the emergency input, never carry
 // a reported client name, even when they happen inside a client's request.
@@ -482,7 +489,43 @@ void TimerController::recordEvent(TimerEventType type, uint32_t nowMs,
 #endif
                     };
   if (eventClient_[0] != '\0' && carriesClient(type)) {
-    memcpy(events_[index].client, eventClient_, sizeof(events_[index].client));
-    events_[index].client[sizeof(events_[index].client) - 1] = '\0';
+    events_[index].clientIndex = clientSlotFor(index);
   }
+}
+
+const char* TimerController::eventClient(const TimerEvent& event) const {
+  return event.clientIndex < kEventClientNames ? clientNames_[event.clientIndex] : "";
+}
+
+// The table slot for the current reported name: the slot already holding it,
+// else an unused slot, else the one whose latest event is oldest. Events
+// still pointing at a reused slot lose their name rather than show another.
+uint8_t TimerController::clientSlotFor(uint8_t newest) {
+  for (uint8_t slot = 0; slot < kEventClientNames; ++slot) {
+    if (strncmp(clientNames_[slot], eventClient_, kEventClientSize) == 0) {
+      return slot;
+    }
+  }
+  uint8_t chosen = 0;
+  int chosenLatest = kEventCapacity;
+  for (uint8_t slot = 0; slot < kEventClientNames; ++slot) {
+    int latest = -1;
+    for (uint8_t i = 0; i < eventCount_; ++i) {
+      const uint8_t position = (eventStart_ + i) % kEventCapacity;
+      if (position != newest && events_[position].clientIndex == slot) {
+        latest = i;
+      }
+    }
+    if (latest < chosenLatest) {
+      chosen = slot;
+      chosenLatest = latest;
+    }
+  }
+  for (uint8_t i = 0; i < kEventCapacity; ++i) {
+    if (i != newest && events_[i].clientIndex == chosen) {
+      events_[i].clientIndex = kNoEventClient;
+    }
+  }
+  memcpy(clientNames_[chosen], eventClient_, kEventClientSize);
+  return chosen;
 }

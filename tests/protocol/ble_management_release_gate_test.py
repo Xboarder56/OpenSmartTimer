@@ -61,36 +61,98 @@ for index, old, new in mutations:
 print(f'BLE management release policy passed; {len(mutations)} unsafe source mutations rejected')
 
 # Owner maximum timer length: open timer, physical arm for a raise, the arm
-# spent only after a saved raise, and no relay route.
-gate.verify_timer_limits(gate.WEB_SOURCE, gate.RELAY_SOURCE)
+# spent only after a saved raise, one route for HTTP and Bluetooth, no relay
+# route, and no setter call anywhere else in src/ or include/.
+limit_args = (gate.WEB_SOURCE, gate.RELAY_SOURCE, gate.BLE_MANAGEMENT_SOURCE, gate.FIRMWARE_SOURCES)
+gate.verify_timer_limits(*limit_args)
+WEB, RELAY, BLE = 0, 1, 2
 limit_mutations = [
-    (0, 'if (raising && !otaArmed(nowMs)) {', 'if (raising && !otaPermitted(nowMs)) {'),
-    (0, 'if (raising && !otaArmed(nowMs)) {', 'if (false) {'),
-    (0, '  if (!timer_.isOpen()) {\n    sendError(409, "the maximum timer length',
+    (WEB, 'if (raising && !otaArmed(nowMs)) {', 'if (raising && !otaPermitted(nowMs)) {'),
+    (WEB, 'if (raising && !otaArmed(nowMs)) {', 'if (false) {'),
+    (WEB, 'if (raising && !otaArmed(nowMs)) {', 'if (raising && !otaArmed(nowMs) && false) {'),
+    (WEB, 'if (raising && !otaArmed(nowMs)) {', 'if (raising && !(otaArmed(nowMs) || otaWithoutPress())) {'),
+    (WEB, '  if (!timer_.isOpen()) {\n    sendError(409, "the maximum timer length',
         '  if (false) {\n    sendError(409, "the maximum timer length'),
-    (0, '    // A saved raise spends the Reset press that allowed it.\n    otaArmedUntilMs_ = 0;\n', ''),
-    (0, '    otaArmedUntilMs_ = 0;\n    otaUnverifiedAllowed_ = false;\n  }\n  if (timer_.maximumDurationMs()',
+    (WEB, '  if (!timer_.isOpen()) {\n    sendError(409, "the maximum timer length',
+        '  if (!timer_.isOpen() && false) {\n    sendError(409, "the maximum timer length'),
+    (WEB, 'const bool raising = requested > settings.maxDurationMs();', 'const bool raising = false;'),
+    (WEB, 'const bool raising = requested > settings.maxDurationMs();',
+        'const bool raising = requested < settings.maxDurationMs();'),
+    (WEB, 'const bool raising = requested > settings.maxDurationMs();',
+        'const bool raising = requested > settings.maxDurationMs() && false;'),
+    (WEB, 'const bool raising = requested > settings.maxDurationMs();',
+        'const bool raising = requested > timer_.maximumDurationMs();'),
+    (WEB, '"reset_press_required");\n    return;\n', '"reset_press_required");\n'),
+    (WEB, '              "timer_active");\n    return;\n  }\n  DeviceConfig& settings',
+        '              "timer_active");\n  }\n  DeviceConfig& settings'),
+    (WEB, '    sendTimerLimitsConflict();\n    return;\n', '    sendTimerLimitsConflict();\n'),
+    (WEB, '  if (expectedText.length() != 0 && expected != settings.maxDurationMs()) {',
+        '  if (false) {'),
+    (WEB, '    // A saved raise spends the Reset press that allowed it.\n    otaArmedUntilMs_ = 0;\n', ''),
+    (WEB, '    otaArmedUntilMs_ = 0;\n    otaUnverifiedAllowed_ = false;\n  }\n  if (timer_.maximumDurationMs()',
         '  }\n  if (timer_.maximumDurationMs()'),
-    (0, '  const bool saved = settings.setMaxDurationMs(requested);',
+    (WEB, '  const bool saved = settings.setMaxDurationMs(requested);',
         '  otaArmedUntilMs_ = 0;\n  const bool saved = settings.setMaxDurationMs(requested);'),
-    (0, '  const bool raising = requested > settings.maxDurationMs();',
+    (WEB, '  const bool raising = requested > settings.maxDurationMs();',
         '  const bool raising = requested > settings.maxDurationMs();\n  settings.setMaxDurationMs(requested);'),
-    (0, '  timer_.setMaximumDurationMs(settings.maxDurationMs());', '  timer_.setMaximumDurationMs(requested);'),
-    (1, 'out->max_duration_ms = timer_.maximumDurationMs();',
+    (WEB, '  timer_.setMaximumDurationMs(settings.maxDurationMs());', '  timer_.setMaximumDurationMs(requested);'),
+    (WEB, 'case ManagementRoute::TimerLimitsSet: routeTimerLimitsSet(); break;',
+        'case ManagementRoute::TimerLimitsSet: routeSessionControlsSet(); break;'),
+    (WEB, 'case Route::TimerLimitsSet: return {"/api/v1/timer/limits", false};',
+        'case Route::TimerLimitsSet: return {"/api/v1/timer/controls", false};'),
+    (BLE, 'case Opcode::TimerLimitsSet: route = Route::TimerLimitsSet; return true;',
+        'case Opcode::TimerLimitsSet: route = Route::SessionControlsSet; return true;'),
+    (RELAY, 'out->max_duration_ms = timer_.maximumDurationMs();',
         'out->max_duration_ms = timer_.maximumDurationMs(); timer_.setMaximumDurationMs(1);'),
 ]
-limit_sources = [gate.WEB_SOURCE, gate.RELAY_SOURCE]
-for index, old, new in limit_mutations:
-    assert old in limit_sources[index], old
-    changed = limit_sources.copy()
-    changed[index] = changed[index].replace(old, new)
+# Setter calls added to a file outside the allowed call sites.
+file_mutations = [
+    ('include/relay/TimerAuthorityControl.h', '#pragma once',
+     '#pragma once\ninline void lowerLimit(TimerController& t) { t.setMaximumDurationMs(86400000); }'),
+    ('src/BluetoothApplication.cpp', 'void BluetoothApplication::loop(uint32_t nowMs, bool mutationsAllowed) {',
+     'void BluetoothApplication::loop(uint32_t nowMs, bool mutationsAllowed) {\n  config_.setMaxDurationMs(86400000);'),
+    ('src/main.cpp', 'void loop() {', 'void loop() {\n  timerController.setMaximumDurationMs(86400000);'),
+    ('src/WebApi.cpp', 'void WebApplication::sendTimerLimits() {',
+     'void WebApplication::sendTimerLimits() {\n  timer_.setMaximumDurationMs(86400000);'),
+    ('src/main.cpp', 'timerController.setMaximumDurationMs(deviceConfig.maxDurationMs());',
+     'timerController.setMaximumDurationMs(86400000);'),
+]
+
+
+def rejected(args):
     try:
-        gate.verify_timer_limits(*changed)
+        gate.verify_timer_limits(*args)
     except RuntimeError:
-        pass
-    else:
+        return True
+    return False
+
+
+for index, old, new in limit_mutations:
+    source = limit_args[index]
+    assert source.count(old) >= 1, old
+    changed = list(limit_args)
+    changed[index] = source.replace(old, new, 1)
+    if index == WEB:
+        # Keep the per-file scan consistent with the edited web source.
+        files = dict(gate.FIRMWARE_SOURCES)
+        for path, text in files.items():
+            if path.startswith('src/Web') and old in text:
+                files[path] = text.replace(old, new, 1)
+        changed[3] = files
+    if not rejected(changed):
         raise AssertionError(f'release gate accepted unsafe maximum-length change: {new!r}')
-print(f'maximum timer length release policy passed; {len(limit_mutations)} unsafe source mutations rejected')
+for path, old, new in file_mutations:
+    files = dict(gate.FIRMWARE_SOURCES)
+    assert old in files[path], (path, old)
+    files[path] = files[path].replace(old, new, 1)
+    changed = list(limit_args)
+    changed[3] = files
+    if path.startswith('src/Web'):
+        changed[WEB] = gate.WEB_SOURCE.replace(old, new, 1)
+    if not rejected(changed):
+        raise AssertionError(f'release gate accepted a maximum-length setter in {path}')
+print(f'maximum timer length release policy passed; '
+      f'{len(limit_mutations) + len(file_mutations)} unsafe source mutations rejected')
 
 # The common timer authority now owns the boot/session checks. The release
 # policy must follow that refactor without merely dropping the old safeguards.

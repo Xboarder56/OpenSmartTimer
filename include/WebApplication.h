@@ -157,6 +157,7 @@ class WebApplication {
   void sendOtaSettings();
   void routeOtaSettingsSet();
   void sendTimerLimits();
+  void sendTimerLimitsConflict();
   void routeTimerLimitsSet();
   // An update may start: the physical Reset arm, or the owner's saved
   // "without press" setting.

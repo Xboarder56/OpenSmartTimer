@@ -677,7 +677,9 @@
     'Choose a duration within the maximum timer length.': '请选择不超过最长计时时长的时长。',
     'Maximum lock duration reached. The timer cannot exceed its maximum timer length.': '已达到最长锁定时长。计时器不能超过其最长计时时长。',
     'Maximum timer length': '最长计时时长',
-    'The longest session this timer accepts from any page, app or share link. Change it only while the timer is open; raising it needs a short Reset press.': '此计时器从任何页面、应用或分享链接接受的最长会话。只能在计时器打开时更改；调高需要短按一次 Reset。',
+    'The most time the countdown can hold, whether set from a page, app or share link. Adding time later and pausing can still keep the lock closed for longer. Change it only while unlocked; raising it needs a short Reset press.': '倒计时最多能保留的时间，无论来自页面、应用还是分享链接。之后再加时或暂停，仍可能让锁保持关闭更久。只能在解锁时更改；调高需要短按一次 Reset。',
+    'The saved maximum could not be read, so it was set to 1 minute. Set it again.': '无法读取已保存的上限，因此已设为 1 分钟。请重新设置。',
+    'The maximum changed on the timer. Check it and save again.': '计时器上的上限已更改。请检查后再保存。',
     'Current maximum:': '当前上限：',
     'Save maximum': '保存上限',
     'Saving maximum timer length': '正在保存最长计时时长',
@@ -685,7 +687,7 @@
     'Briefly press Reset on the unlocked timer, then save.': '请在计时器解锁时短按 Reset，然后保存。',
     'Lowered until the timer restarts, but it could not be saved. Try again.': '已调低至计时器重启前有效，但无法保存。请重试。',
     'Raise the maximum timer length?': '调高最长计时时长？',
-    'Sessions up to the new maximum will be accepted from every page, app and share link.': '所有页面、应用和分享链接都将接受不超过新上限的会话。',
+    'Every page, app and share link can then set the countdown up to the new maximum.': '之后所有页面、应用和分享链接都可以把倒计时设到新上限。',
     'This uses up the Reset press, so a firmware update needs another one. Lowering the maximum never needs a press.': '这会用掉此次 Reset 按压，因此固件更新需要再按一次。调低上限从不需要按压。',
     'Raise': '调高',
     'One-way session setting': '本次计时不可撤销的设置',
@@ -1165,7 +1167,7 @@
     'SHARED': '共享中',
     'Remote sharing is active. Open its settings.': '远程共享已开启。打开其设置。',
     'via share link': '通过共享链接',
-    'reported by {name}': '客户端自称 {name}',
+    'reported by “{name}”': '客户端自称“{name}”',
     'Update without pressing Reset turned on': '已开启“无需按 Reset 即可更新”',
     'Update without pressing Reset turned off': '已关闭“无需按 Reset 即可更新”',
     'Maximum timer length set to {duration}': '最长计时时长已设为 {duration}',
@@ -1347,7 +1349,8 @@
   function format(key, values = {}) {
     let result = language === 'zh-Hans' ? (simplifiedChinese[key] || key) : key;
     Object.entries(values).forEach(([name, value]) => {
-      result = result.replaceAll(`{${name}}`, String(value));
+      // A function replacement, so "$&" or "$1" in a value stays literal.
+      result = result.replaceAll(`{${name}}`, () => String(value));
     });
     return result;
   }

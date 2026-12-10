@@ -57,9 +57,13 @@ class DeviceConfig {
   bool updatesWithoutPress() const { return updatePolicy_.withoutPress == 1; }
   bool setUpdatesWithoutPress(bool enabled);
   // Owner's maximum timer length, 1 minute to the 24 h hardware ceiling.
-  // A missing, damaged or out-of-range record means 24 h, as in every
-  // earlier build; a factory reset restores 24 h.
+  // Never saved means 24 h, as in every earlier build; a factory reset
+  // restores 24 h. A saved record that no longer reads back (or V2 storage
+  // failure) means the 1-minute floor until the owner saves a value.
   uint32_t maxDurationMs() const { return maxDuration_.maxMs; }
+  // True while the 1-minute floor stands in for a record that could not be
+  // read; cleared by the next successful save or factory reset.
+  bool maxDurationRecovered() const { return maxDurationRecovered_; }
   // A lower value that cannot be saved still applies until restart and stays
   // staged for the next successful save; a higher one that cannot be saved
   // is not applied. Callers check the range and the physical press.
@@ -204,6 +208,8 @@ class DeviceConfig {
                                  kMaxDurationCeilingMs, 0};
   // Lower in memory than in storage after a failed save of a lower value.
   bool maxDurationUnsaved_ = false;
+  bool maxDurationRecovered_ = false;
+  void recoverMaxDurationFloor();
   void recoverControlsOff();
   bool lastSaveFailed_ = false;
 #if defined(SMART_TIMER_HARDWARE_V2)

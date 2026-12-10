@@ -695,6 +695,12 @@ function onEventFrame(frame) {
     app.events.sort((left, right) => left.event_id - right.event_id);
     if (app.events.length > 16) app.events.splice(0, app.events.length - 16);
     renderRecentActivity();
+    // The newest change of the maximum timer length is the timer's current
+    // value; keep this app's copy in step so a save decides raise or lower on it.
+    if (event.event_type === 'max_duration_changed' &&
+        app.events.filter((candidate) => candidate.event_type === 'max_duration_changed').at(-1) === event) {
+      setMaxDuration(event.value_ms);
+    }
     log('info', `event ${event.event_id}: ${event.event_type}; state=${event.state}; session=${event.session_sequence}`);
     if (event.event_type === 'emergency_input_activated') {
       showToast('Emergency input activated', 'The timer is forced open while the input remains active.');
@@ -1604,24 +1610,31 @@ async function saveMaxDuration() {
     report(t('Choose between 1 minute and 24 hours.'), 'error');
     return;
   }
-  const raising = value > app.maxDurationMs;
+  // The timer refuses the save if its value is no longer the one decided on.
+  const expected = app.maxDurationMs;
+  const raising = value > expected;
   if (raising) {
     let armed = false;
     try { armed = (await readManagement(MGMT_OPCODES.status)).ota_armed === true; } catch { /* treated as not armed */ }
     if (!armed) { report(t('Briefly press Reset on the unlocked timer, then save.'), 'error'); return; }
     const accepted = await confirmManagement('Raise the maximum timer length?',
-      'Sessions up to the new maximum will be accepted from every page, app and share link.',
+      'Every page, app and share link can then set the countdown up to the new maximum.',
       'Raise', null, false,
       { eyebrow: 'Safety', safety: 'This uses up the Reset press, so a firmware update needs another one. Lowering the maximum never needs a press.' });
     if (!accepted) return;
   }
   await runManagement('Saving maximum timer length', async () => {
-    const { status, json } = await manageJson(MGMT_OPCODES.timerLimitsSet, { max_duration_ms: value });
+    const { status, json } = await manageJson(MGMT_OPCODES.timerLimitsSet, { max_duration_ms: value, if_max_duration_ms: expected });
     if (status === 200 && json) { setMaxDuration(json.max_duration_ms); return t('Maximum timer length saved'); }
-    try { setMaxDuration((await readManagement(MGMT_OPCODES.status)).max_duration_ms); } catch { /* next refresh corrects it */ }
     const code = json?.code;
+    if (code === 'max_duration_changed' && json.max_duration_ms) {
+      setMaxDuration(json.max_duration_ms);
+    } else {
+      try { setMaxDuration((await readManagement(MGMT_OPCODES.status)).max_duration_ms); } catch { /* next refresh corrects it */ }
+    }
     throw new Error(t(code === 'reset_press_required' ? 'Briefly press Reset on the unlocked timer, then save.'
       : code === 'timer_active' ? 'Unlock the timer first.'
+      : code === 'max_duration_changed' ? 'The maximum changed on the timer. Check it and save again.'
       : code === 'storage_failed' && !raising ? 'Lowered until the timer restarts, but it could not be saved. Try again.'
       : status === 404 || code === 'unsupported_opcode' ? "This timer's firmware cannot change settings over Bluetooth. Update it from the timer's web page."
       : 'Could not save the setting. Nothing was changed.'));

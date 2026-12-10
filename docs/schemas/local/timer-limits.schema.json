@@ -14,7 +14,7 @@
       "type": "integer",
       "minimum": 60000,
       "maximum": 86400000,
-      "description": "The owner's maximum timer length. Starts and lengthening adjustments past it are refused; shortening never is."
+      "description": "The owner's maximum timer length: the most time the countdown may hold. Starts and lengthening adjustments past it are refused; shortening never is. It does not limit total time locked (time added later, pauses)."
     },
     "min_limit_ms": {
       "type": "integer",
@@ -25,6 +25,10 @@
       "type": "integer",
       "const": 86400000,
       "description": "Hardware ceiling (24 hours); the maximum cannot be raised past it."
+    },
+    "recovered": {
+      "type": "boolean",
+      "description": "True when a saved maximum could not be read back (or V2 storage failed): the one-minute floor applies until the owner saves a value."
     }
   }
 }

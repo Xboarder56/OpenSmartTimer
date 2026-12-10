@@ -598,50 +598,110 @@ int main() {
     // scope guard clears it on every exit.
     TimerController named;
     named.begin();
-    assert(named.eventAt(0).client[0] == '\0');
+    assert(named.eventClient(named.eventAt(0))[0] == '\0');
     {
       const TimerEventClientScope scope(named);
       named.setEventClient("EOM plugin");
       assert(named.start(1000, 1000));
       const TimerEvent started = named.eventAt(named.eventCount() - 1);
-      assert(started.type == TimerEventType::Started && std::string(started.client) == "EOM plugin");
+      assert(started.type == TimerEventType::Started && std::string(named.eventClient(started)) == "EOM plugin");
       // A deadline that passed before this request is not the client's doing.
       assert(!named.adjust(60000, 2500));
       const TimerEvent expired = named.eventAt(named.eventCount() - 1);
-      assert(expired.type == TimerEventType::Expired && expired.client[0] == '\0');
+      assert(expired.type == TimerEventType::Expired && named.eventClient(expired)[0] == '\0');
       assert(named.start(60000, 3000));  // the request keeps its own name
-      assert(std::string(named.eventAt(named.eventCount() - 1).client) == "EOM plugin");
+      assert(std::string(named.eventClient(named.eventAt(named.eventCount() - 1))) == "EOM plugin");
       named.setEmergencyInputActive(true, 3100);  // releases inside the request
       const TimerEvent emergency = named.eventAt(named.eventCount() - 1);
-      assert(emergency.type == TimerEventType::EmergencyRelease && emergency.client[0] == '\0');
+      assert(emergency.type == TimerEventType::EmergencyRelease && named.eventClient(emergency)[0] == '\0');
       assert(named.eventAt(named.eventCount() - 2).type == TimerEventType::EmergencyInputActivated);
-      assert(named.eventAt(named.eventCount() - 2).client[0] == '\0');
+      assert(named.eventClient(named.eventAt(named.eventCount() - 2))[0] == '\0');
       named.setEmergencyInputActive(false, 3200);
-      assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+      assert(named.eventClient(named.eventAt(named.eventCount() - 1))[0] == '\0');
       named.recordEvent(TimerEventType::OtaWithoutPressChanged, 3300, 1);
-      assert(std::string(named.eventAt(named.eventCount() - 1).client) == "EOM plugin");
+      assert(std::string(named.eventClient(named.eventAt(named.eventCount() - 1))) == "EOM plugin");
     }
     // The scope ended: later events carry no name.
     assert(named.start(60000, 4000));
-    assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+    assert(named.eventClient(named.eventAt(named.eventCount() - 1))[0] == '\0');
     assert(named.stop(false, 4100));
     {
       const TimerEventClientScope scope(named);
       // Longer names are cut to the stored 16 characters.
       named.setEventClient("0123456789abcdefXYZ");
       named.recordEvent(TimerEventType::MaxDurationChanged, 4200, 3600000);
-      assert(std::string(named.eventAt(named.eventCount() - 1).client) == "0123456789abcdef");
+      assert(std::string(named.eventClient(named.eventAt(named.eventCount() - 1))) == "0123456789abcdef");
       named.setEventClient("");  // cleared mid-request
       named.recordEvent(TimerEventType::MaxDurationChanged, 4300, 7200000);
-      assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+      assert(named.eventClient(named.eventAt(named.eventCount() - 1))[0] == '\0');
       named.setEventClient("app");
     }
     named.recordEvent(TimerEventType::RestartRequested, 4400);
-    assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+    assert(named.eventClient(named.eventAt(named.eventCount() - 1))[0] == '\0');
     // A guard clears a name left behind by an earlier setter, too.
     named.setEventClient("stale");
     { const TimerEventClientScope scope(named); named.recordEvent(TimerEventType::DeviceRenamed, 4500); }
-    assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+    assert(named.eventClient(named.eventAt(named.eventCount() - 1))[0] == '\0');
+    {
+      // Names live in a four-slot table; each event holds an index. A fifth
+      // name reuses the slot whose latest event is oldest, and the older
+      // events that pointed at it lose their name rather than show another.
+      TimerController table;
+      table.begin();
+      const char* names[] = {"alpha", "bravo", "charlie", "delta"};
+      for (uint8_t i = 0; i < 4; ++i) {
+        const TimerEventClientScope scope(table);
+        table.setEventClient(names[i]);
+        table.recordEvent(TimerEventType::DeviceRenamed, 5000 + i);
+      }
+      {
+        const TimerEventClientScope scope(table);
+        table.setEventClient("bravo");  // an existing name keeps its slot
+        table.recordEvent(TimerEventType::DeviceRenamed, 5010);
+      }
+      const uint8_t base = table.eventCount() - 5;
+      assert(std::string(table.eventClient(table.eventAt(base))) == "alpha");
+      assert(table.eventAt(base + 1).clientIndex == table.eventAt(base + 4).clientIndex);
+      {
+        const TimerEventClientScope scope(table);
+        table.setEventClient("echo");  // reuses alpha's slot (oldest use)
+        table.recordEvent(TimerEventType::DeviceRenamed, 5020);
+      }
+      assert(table.eventAt(base).clientIndex == kNoEventClient);
+      assert(table.eventClient(table.eventAt(base))[0] == '\0');
+      assert(std::string(table.eventClient(table.eventAt(base + 1))) == "bravo");
+      assert(std::string(table.eventClient(table.eventAt(base + 2))) == "charlie");
+      assert(std::string(table.eventClient(table.eventAt(base + 3))) == "delta");
+      assert(std::string(table.eventClient(table.eventAt(base + 4))) == "bravo");
+      assert(std::string(table.eventClient(table.eventAt(base + 5))) == "echo");
+      // No event ever names a client other than the one that made it, and
+      // the four most recent named events always keep their names.
+      for (uint8_t round = 0; round < 40; ++round) {
+        const TimerEventClientScope scope(table);
+        const char name[4] = {'n', static_cast<char>('a' + round % 7), static_cast<char>('a' + round % 5), 0};
+        table.setEventClient(round % 3 == 0 ? nullptr : name);
+        table.recordEvent(TimerEventType::DeviceRenamed, 6000 + round, round);
+      }
+      uint8_t kept = 0;
+      for (int i = table.eventCount() - 1; i >= 0; --i) {
+        const TimerEvent event = table.eventAt(static_cast<uint8_t>(i));
+        const char* shown = table.eventClient(event);
+        const uint8_t round = static_cast<uint8_t>(event.valueMs);
+        if (round % 3 == 0) {
+          assert(shown[0] == '\0');
+          continue;
+        }
+        if (kept < 4) {
+          assert(shown[0] != '\0');
+          ++kept;
+        }
+        if (shown[0] != '\0') {
+          const char expected[4] = {'n', static_cast<char>('a' + round % 7), static_cast<char>('a' + round % 5), 0};
+          assert(std::string(shown) == expected);
+        }
+      }
+      assert(kept == 4);
+    }
   }
 
   {

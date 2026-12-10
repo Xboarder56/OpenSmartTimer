@@ -158,7 +158,8 @@ int main() {
   assert(!policyReset.updatesWithoutPress());
 
   // Owner maximum timer length (record at offset 464: magic 4, version 2,
-  // reserved 2, max ms 4, checksum 4). 24 h unless a valid record says less.
+  // reserved 2, max ms 4, checksum 4). 24 h unless a record was saved; one
+  // minute, reported, when a saved record no longer reads back.
   constexpr uint32_t kDay = 24UL * 60UL * 60UL * 1000UL;
   constexpr uint32_t kHour = 60UL * 60UL * 1000UL;
   for (size_t i = 464; i < 464 + 16; ++i) fake::eeprom[i] = 0xFF;
@@ -233,27 +234,77 @@ int main() {
     begin(limitRetried);
     assert(limitRetried.maxDurationMs() == kHour);
   }
-  // Damaged or out-of-range records mean 24 h.
+  assert(!limitNever.maxDurationRecovered());
+  // A saved record that no longer reads back: the owner chose some limit, so
+  // the one-minute floor applies and is reported until a value is saved.
+  // Nothing is written at boot.
   fake::eeprom[464 + 8] ^= 0x01;  // value changed, checksum no longer matches
   {
+    const auto damaged = fake::eeprom;
     DeviceConfig limitCorrupt;
     begin(limitCorrupt);
-    assert(limitCorrupt.maxDurationMs() == kDay);
+    assert(limitCorrupt.maxDurationMs() == 60000 && limitCorrupt.maxDurationRecovered());
+    assert(fake::eeprom == damaged);
+    // An unrelated save keeps it recovered: the damaged bytes stay as they are.
+    assert(limitCorrupt.setSessionControls(false, true) && limitCorrupt.setSessionControls(true, true));
+    assert(limitCorrupt.maxDurationRecovered());
+    DeviceConfig limitStillCorrupt;
+    begin(limitStillCorrupt);
+    assert(limitStillCorrupt.maxDurationMs() == 60000 && limitStillCorrupt.maxDurationRecovered());
+    // A failed save keeps the flag; saving even the same one minute then
+    // writes the record and clears it.
+    fake::failEepromCommit = true;
+    assert(!limitCorrupt.setMaxDurationMs(60000));
+    assert(limitCorrupt.maxDurationRecovered() && limitCorrupt.maxDurationMs() == 60000);
+    assert(!limitCorrupt.setMaxDurationMs(kHour));  // a failed raise is not applied
+    assert(limitCorrupt.maxDurationRecovered() && limitCorrupt.maxDurationMs() == 60000);
+    fake::failEepromCommit = false;
+    assert(limitCorrupt.setMaxDurationMs(60000));
+    assert(!limitCorrupt.maxDurationRecovered());
+    DeviceConfig limitRewritten;
+    begin(limitRewritten);
+    assert(limitRewritten.maxDurationMs() == 60000 && !limitRewritten.maxDurationRecovered());
+    assert(limitRewritten.setMaxDurationMs(kHour));
   }
-  fake::eeprom[464 + 8] ^= 0x01;
-  fake::eeprom[464 + 6] = 1;  // reserved must be zero
+  fake::eeprom[464 + 6] = 1;  // reserved must be zero (checksum also breaks)
   {
     DeviceConfig limitReserved;
     begin(limitReserved);
-    assert(limitReserved.maxDurationMs() == kDay);
+    assert(limitReserved.maxDurationMs() == 60000 && limitReserved.maxDurationRecovered());
   }
   fake::eeprom[464 + 6] = 0;
+  fake::eeprom[464 + 4] = 2;  // a version this build does not know
+  {
+    DeviceConfig limitVersion;
+    begin(limitVersion);
+    assert(limitVersion.maxDurationMs() == 60000 && limitVersion.maxDurationRecovered());
+  }
+  fake::eeprom[464 + 4] = 1;
   {
     DeviceConfig limitBack;
     begin(limitBack);
-    assert(limitBack.maxDurationMs() == kHour);
+    assert(limitBack.maxDurationMs() == kHour && !limitBack.maxDurationRecovered());
     assert(limitBack.setMaxDurationMs(60000));
   }
+  {
+    // Erased (never saved) still means 24 h and is not reported.
+    const auto saved = fake::eeprom;
+    for (size_t i = 464; i < 464 + 16; ++i) fake::eeprom[i] = 0x00;
+    DeviceConfig limitZeroed;
+    begin(limitZeroed);
+    assert(limitZeroed.maxDurationMs() == kDay && !limitZeroed.maxDurationRecovered());
+    fake::eeprom = saved;
+  }
+#ifdef SMART_TIMER_HARDWARE_V2
+  {
+    // V2 storage that cannot open: the shortest maximum, reported.
+    fake::failEepromBegin = true;
+    DeviceConfig limitNoStorage;
+    assert(!limitNoStorage.begin());
+    assert(limitNoStorage.maxDurationMs() == 60000 && limitNoStorage.maxDurationRecovered());
+    fake::failEepromBegin = false;
+  }
+#endif
   {
     // The test's CRC-32 matches the firmware's: a re-signed in-range value loads.
     uint8_t* record = &fake::eeprom[464];
@@ -284,8 +335,8 @@ int main() {
     std::memcpy(record + 12, &sum, sizeof(sum));
     DeviceConfig limitShort;
     begin(limitShort);
-    assert(limitShort.maxDurationMs() == kDay);
-    assert(limitShort.setMaxDurationMs(kHour));
+    assert(limitShort.maxDurationMs() == 60000 && limitShort.maxDurationRecovered());
+    assert(limitShort.setMaxDurationMs(kHour) && !limitShort.maxDurationRecovered());
   }
   // A factory reset restores 24 h; a failed one keeps the lower limit for
   // this boot (it is never raised by a reset that did not save).
@@ -313,6 +364,17 @@ int main() {
     assert(limitResetting.maxDurationMs() == kHour);
     assert(limitResetting.factoryReset());
     assert(limitResetting.maxDurationMs() == kDay);
+  }
+  {
+    // A successful factory reset also clears a recovered maximum.
+    const auto saved = fake::eeprom;
+    fake::eeprom[464 + 8] ^= 0x01;
+    DeviceConfig limitRecoveredReset;
+    begin(limitRecoveredReset);
+    assert(limitRecoveredReset.maxDurationRecovered());
+    assert(limitRecoveredReset.factoryReset());
+    assert(!limitRecoveredReset.maxDurationRecovered() && limitRecoveredReset.maxDurationMs() == kDay);
+    fake::eeprom = saved;
   }
   DeviceConfig limitAfterReset;
   begin(limitAfterReset);

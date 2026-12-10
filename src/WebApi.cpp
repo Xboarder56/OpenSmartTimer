@@ -612,8 +612,21 @@ void WebApplication::sendTimerLimits() {
   body += String(kMinimumMaximumDurationMs);
   body += ",\"ceiling_ms\":";
   body += String(Hardware::kMaximumDurationMs);
+  body += ",\"recovered\":";
+  body += network_.settings().maxDurationRecovered() ? "true" : "false";
   body += "}";
   sendJson(200, body);
+}
+
+// The client's copy of the maximum is out of date: nothing changed, and the
+// reply carries the current value so it can ask again.
+void WebApplication::sendTimerLimitsConflict() {
+  String body = "{\"error\":\"the maximum timer length has changed\",\"code\":\"max_duration_changed\",\"state\":\"";
+  body += stateName(static_cast<uint8_t>(timer_.snapshot(millis()).state));
+  body += "\",\"max_duration_ms\":";
+  body += String(timer_.maximumDurationMs());
+  body += "}";
+  sendJson(409, body);
 }
 
 // Owner's maximum timer length (docs/API.md). It changes only while the timer
@@ -632,12 +645,25 @@ void WebApplication::routeTimerLimitsSet() {
               "invalid_duration");
     return;
   }
+  // Optional: the maximum the client last saw. A stale copy could turn a
+  // lower into a raise (or the reverse) without the matching confirmation.
+  const String expectedText = requestValue("if_max_duration_ms");
+  uint32_t expected = 0;
+  if (expectedText.length() != 0 &&
+      !HttpRequestFields::unsignedInteger(expectedText.c_str(), expected)) {
+    sendError(400, "if_max_duration_ms must be an integer", "invalid_duration");
+    return;
+  }
   if (!timer_.isOpen()) {
     sendError(409, "the maximum timer length changes only while the timer is open",
               "timer_active");
     return;
   }
   DeviceConfig& settings = network_.settings();
+  if (expectedText.length() != 0 && expected != settings.maxDurationMs()) {
+    sendTimerLimitsConflict();
+    return;
+  }
   const uint32_t nowMs = millis();
   const uint32_t previous = timer_.maximumDurationMs();
   const bool raising = requested > settings.maxDurationMs();

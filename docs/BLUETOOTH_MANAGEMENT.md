@@ -223,8 +223,10 @@ responses are the ones documented in the [API](API.md).
 networking on disconnect or host reset. Earlier firmware keeps it suspended
 until an explicit resume or restart.
 
-² JSON `{"max_duration_ms":…}`, 1.1.0 and later. Only while the timer is
-open. Lowering needs no press; raising needs a short Reset press on the
+² JSON `{"max_duration_ms":…,"if_max_duration_ms":…}`, 1.1.0 and later;
+`if_max_duration_ms` is optional and, when it is not the current maximum,
+gets `409 max_duration_changed` with the current value. Only while the timer
+is open. Lowering needs no press; raising needs a short Reset press on the
 unlocked timer first (`403 reset_press_required` otherwise). The current limit
 is `max_duration_ms` in the status (`0x47`) and capabilities (`0x46`) replies
 and in the capabilities characteristic. Earlier firmware answers `0x5d` as an

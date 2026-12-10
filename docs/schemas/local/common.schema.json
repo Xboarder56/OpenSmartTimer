@@ -168,7 +168,7 @@
             "timer_active", "emergency_input_active", "controls_locked",
             "operation_id_conflict", "stale_boot", "stale_session",
             "invalid_duration", "invalid_random_range",
-            "maximum_duration_reached", "sse_client_limit",
+            "maximum_duration_reached", "max_duration_changed", "reset_press_required", "sse_client_limit",
             "ota_in_progress", "ota_not_armed", "invalid_image",
             "invalid_pin", "missing_fields", "storage_failed",
             "wifi_scan_in_progress", "wifi_connect_in_progress",
@@ -181,7 +181,8 @@
           ]
         },
         "state": { "$ref": "#/$defs/TimerState" },
-        "retry_after_ms": { "type": "integer", "minimum": 0 }
+        "retry_after_ms": { "type": "integer", "minimum": 0 },
+        "max_duration_ms": { "type": "integer", "minimum": 60000, "maximum": 86400000, "description": "With 409 max_duration_changed from POST /api/v1/timer/limits: the timer's current maximum timer length." }
       }
     },
     "AccessPointSummary": {
