@@ -1643,6 +1643,12 @@
       access_point_configured: 'AP Mode settings changed',
     };
     let label = t(labels[event.type] || event.type.replaceAll('_', ' '));
+    if (event.type === 'ota_without_press_changed') {
+      label = t(event.value_ms ? 'Update without pressing Reset turned on' : 'Update without pressing Reset turned off');
+    }
+    if (event.type === 'max_duration_changed') {
+      label = t('Maximum timer length set to {duration}', { duration: formatTime(event.value_ms) });
+    }
     if (event.type === 'started' && event.value_ms > 0) label += ` · ${formatTime(event.value_ms)}`;
     if (event.type === 'adjusted' && event.value_ms) {
       const sign = event.value_ms > 0 ? '+' : '−';
@@ -1654,6 +1660,8 @@
       const appLabel = app ? app.label : `App #${event.bluetooth_app_id}`;
       label += ` · ${appLabel}`;
     }
+    // Reported by the client itself; the timer does not verify it.
+    if (event.client) label += ` · ${t('reported by {name}', { name: event.client })}`;
     return label;
   }
 

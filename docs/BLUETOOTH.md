@@ -520,7 +520,9 @@ connected, `15` Wi-Fi failed, `16` standalone/AP mode, `17` Wi-Fi
 disconnected, `18` DHCP timeout, `19` OTA started, `20` OTA succeeded, `21`
 OTA failed, `22` restart requested, `23` device renamed, `24` identify
 started, `25` AP configured, `26` Bluetooth pairing started, `27` Bluetooth
-pairing completed, and `28` Bluetooth pairing revoked. Unknown future values
+pairing completed, `28` Bluetooth pairing revoked, `29` share link expired,
+`30` "Update without pressing Reset" changed (value 1 on, 0 off) and `31`
+maximum timer length changed (value: the new limit). Unknown future values
 must be ignored rather than treated as another event.
 
 Status and event cursors are independent. Subscribed clients receive retained

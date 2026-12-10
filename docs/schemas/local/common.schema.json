@@ -101,7 +101,8 @@
         "ota_started", "ota_succeeded", "ota_failed",
         "restart_requested", "device_renamed", "identify_started",
         "access_point_configured", "bluetooth_pairing_started",
-        "bluetooth_pairing_completed", "bluetooth_pairing_revoked", "share_link_expired"
+        "bluetooth_pairing_completed", "bluetooth_pairing_revoked", "share_link_expired",
+        "ota_without_press_changed", "max_duration_changed"
       ]
     },
     "Event": {
@@ -138,6 +139,7 @@
         },
         "bluetooth_app_id": { "type": "integer", "minimum": 0, "description": "V2 only: stable credential ID for BLE-originated events; zero for other origins." },
         "via_share_link": { "type": "boolean", "description": "V2 only: whether a share-link command originated this event." },
+        "client": { "type": "string", "minLength": 1, "maxLength": 16, "pattern": "^[ -~]+$", "description": "Name the local HTTP client reported in its X-OST-Client header when it caused this event. Unauthenticated and display-only; absent when none was sent." },
         "session_sequence": {
           "type": "integer",
           "minimum": 0,

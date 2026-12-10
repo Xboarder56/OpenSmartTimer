@@ -626,7 +626,7 @@ void WebApplication::sendEvents() {
                          oldest != 0 && after < oldest &&
                          oldest - after > 1;
   String body;
-  body.reserve(2800);
+  body.reserve(3600);
   body = "{\"boot_id\":\"" + currentBootId + "\"";
   body += ",\"oldest_event_id\":" + String(oldest);
   body += ",\"latest_event_id\":" + String(latest);
@@ -658,6 +658,9 @@ void WebApplication::sendEvents() {
     body += ",\"bluetooth_app_id\":" + String(event.bluetoothAppId);
     body += ",\"via_share_link\":" + String(event.viaShareLink ? "true" : "false");
 #endif
+    if (event.client[0] != '\0') {
+      body += ",\"client\":\"" + jsonEscape(String(event.client)) + "\"";
+    }
     if (event.type == TimerEventType::WifiDisconnected) {
       body += ",\"wifi_disconnect_reason\":" + String(event.valueMs);
       body += ",\"wifi_disconnect_reason_name\":\"";

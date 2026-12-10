@@ -57,6 +57,8 @@ WebApplication::ManagementReply WebApplication::manage(
     ManagementRoute route, const char* body, size_t bodyLength,
     const char* secret, size_t secretLength) {
   ManagementReply reply;
+  // Bluetooth requests carry no client name; never reuse an HTTP request's.
+  const TimerEventClientScope client(timer_);
   const RouteInfo info = routeInfo(route);
   requestFields_.clear();
   requestIsJson_ = false;

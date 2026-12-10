@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <stddef.h>
 
 enum class TimerState : uint8_t {
   Open,
@@ -50,7 +51,14 @@ enum class TimerEventType : uint8_t {
   BluetoothPairingCompleted = 27,
   BluetoothPairingRevoked = 28,
   ShareLinkExpired = 29,
+  // Owner settings. value_ms: 1 turned on, 0 turned off.
+  OtaWithoutPressChanged = 30,
+  // value_ms: the new maximum timer length.
+  MaxDurationChanged = 31,
 };
+
+// Longest name a local HTTP client may report (X-OST-Client), plus the NUL.
+constexpr size_t kEventClientSize = 17;
 
 struct TimerEvent {
   uint32_t atMs;
@@ -65,6 +73,9 @@ struct TimerEvent {
   uint32_t bluetoothAppId = 0;
   bool viaShareLink = false;  // recorded while applying a share-link command
 #endif
+  // Name the local HTTP client reported (X-OST-Client) when it made this
+  // change; unauthenticated and display-only. Empty for every other source.
+  char client[kEventClientSize] = {};
 };
 
 struct TimerSnapshot {
@@ -124,6 +135,9 @@ class TimerController {
   void setBluetoothEventAppId(uint32_t id) { bluetoothEventAppId_ = id; }
   void setShareLinkEventSource(bool active) { shareLinkEvent_ = active; }
 #endif
+  // The name a local HTTP client reported, attached to the events its request
+  // records. Null or "" clears it. Set through TimerEventClientScope only.
+  void setEventClient(const char* name);
   static const char* eventName(TimerEventType type);
   static const char* releaseReasonName(ReleaseReason reason);
 
@@ -153,8 +167,24 @@ class TimerController {
   uint32_t bluetoothEventAppId_ = 0;
   bool shareLinkEvent_ = false;
 #endif
+  char eventClient_[kEventClientSize] = {};
   uint8_t eventStart_ = 0;
   uint8_t eventCount_ = 0;
   uint32_t eventRevision_ = 0;
   uint32_t sessionSequence_ = 0;
+};
+
+// Clears the reported client name when constructed and again on every exit
+// from its scope, so a name can never outlive the request that supplied it.
+class TimerEventClientScope {
+ public:
+  explicit TimerEventClientScope(TimerController& timer) : timer_(timer) {
+    timer_.setEventClient(nullptr);
+  }
+  ~TimerEventClientScope() { timer_.setEventClient(nullptr); }
+  TimerEventClientScope(const TimerEventClientScope&) = delete;
+  TimerEventClientScope& operator=(const TimerEventClientScope&) = delete;
+
+ private:
+  TimerController& timer_;
 };

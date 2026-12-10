@@ -25,6 +25,16 @@ if VERSION_MATCH is None:
     raise RuntimeError("platformio.ini must define firmware_version")
 FIRMWARE_VERSION = VERSION_MATCH.group(1)
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
+CLIENTLESS_EVENTS = {"boot", "expired", "share_link_expired", "emergency_release",
+                     "emergency_input_activated", "emergency_input_cleared"}
+
+
+def reported_client(value):
+    """X-OST-Client as the firmware accepts it: 1-16 printable ASCII after trimming."""
+    name = (value or "").strip(" \t")
+    if 1 <= len(name) <= 16 and all(0x20 <= ord(character) <= 0x7E for character in name):
+        return name
+    return ""
 PREVIEW_BUILD_ID = "000000000000000000000000"
 
 
@@ -83,6 +93,7 @@ class PreviewState:
             "state": "open", "sealed": False,
             "emergency_input_active": False, "session_sequence": 0,
         }]
+        self.request_client = ""
         self.recent_operations = {}
         self.recent_operation_order = []
         self.bluetooth_initialized = False
@@ -127,6 +138,10 @@ class PreviewState:
             "emergency_input_active": self.emergency_input_active,
             "session_sequence": self.session_sequence,
         })
+        # The firmware attaches a valid X-OST-Client name to the events of
+        # that request, never to boot, expiry or emergency events.
+        if self.request_client and event_type not in CLIENTLESS_EVENTS:
+            self.events[-1]["client"] = self.request_client
         self.events = self.events[-16:]
 
     def update(self):
@@ -840,6 +855,13 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             self.send_error_json("Not found", 404, "not_found")
 
     def do_POST(self):
+        STATE.request_client = reported_client(self.headers.get("X-OST-Client"))
+        try:
+            self.handle_post()
+        finally:
+            STATE.request_client = ""
+
+    def handle_post(self):
         path = urlparse(self.path).path
         if path == "/api/v1/ota":
             self.send_error_json("OTA is disabled in the desktop preview", 403, "ota_not_armed")
@@ -954,7 +976,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                                              403, "ota_not_armed")
                         return
                     STATE.ota_armed = False
-                STATE.ota_without_press = enable
+                if enable != STATE.ota_without_press:
+                    STATE.ota_without_press = enable
+                    STATE.event("ota_without_press_changed", 1 if enable else 0)
                 STATE.state_revision += 1
                 self.send_json({"without_press": STATE.ota_without_press})
                 return
@@ -1144,6 +1168,13 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/v1/bluetooth/apps/label":
             return self.do_POST()
+        STATE.request_client = reported_client(self.headers.get("X-OST-Client"))
+        try:
+            self.handle_put(path)
+        finally:
+            STATE.request_client = ""
+
+    def handle_put(self, path):
         if path not in {"/api/v1/device/name", "/api/v1/wifi/ap"}:
             self.send_error_json("Not found", 404, "not_found")
             return

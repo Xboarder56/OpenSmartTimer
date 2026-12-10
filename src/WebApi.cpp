@@ -562,6 +562,15 @@ void WebApplication::routeOtaSettingsSet() {
     return;
   }
   DeviceConfig& settings = network_.settings();
+  const bool wasWithoutPress = settings.updatesWithoutPress();
+  // Recent activity shows each change, including an "off" that applies until
+  // restart because it could not be saved.
+  const auto recordChange = [this, &settings, wasWithoutPress]() {
+    if (settings.updatesWithoutPress() != wasWithoutPress) {
+      timer_.recordEvent(TimerEventType::OtaWithoutPressChanged, millis(),
+                         settings.updatesWithoutPress() ? 1 : 0);
+    }
+  };
   if (enable && !settings.updatesWithoutPress()) {
     const uint32_t nowMs = millis();
     if (!timer_.isOpen()) {
@@ -583,10 +592,12 @@ void WebApplication::routeOtaSettingsSet() {
     otaArmedUntilMs_ = 0;
     otaUnverifiedAllowed_ = false;
   } else if (!enable && !settings.setUpdatesWithoutPress(false)) {
+    recordChange();
     sendError(503, "turned off until restart, but could not be saved; try again",
               "storage_failed");
     return;
   }
+  recordChange();
   sendOtaSettings();
 }
 

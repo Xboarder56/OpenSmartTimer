@@ -296,6 +296,8 @@ uint8_t eventCode(TimerEventType type) {
     case TimerEventType::BluetoothPairingCompleted: return 27;
     case TimerEventType::BluetoothPairingRevoked: return 28;
     case TimerEventType::ShareLinkExpired: return 29;
+    case TimerEventType::OtaWithoutPressChanged: return 30;
+    case TimerEventType::MaxDurationChanged: return 31;
     default: return 255;
   }
 }

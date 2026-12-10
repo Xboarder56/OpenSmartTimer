@@ -111,6 +111,11 @@ bool WebApplication::allowRequest(bool mutation, bool interlockOwner) {
     sendError(403, "origin rejected");
     return false;
   }
+  // Optional, unauthenticated and display-only: shown in Recent activity as
+  // the name the client reported. An invalid value is ignored, never refused.
+  char client[kEventClientSize];
+  HttpRequestFields::clientName(server_.header("X-OST-Client").c_str(), client, sizeof(client));
+  timer_.setEventClient(client);
   return validateRequestFields();
 }
 

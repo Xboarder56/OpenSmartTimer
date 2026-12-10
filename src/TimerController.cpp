@@ -1,7 +1,27 @@
 #include "TimerController.h"
 
+#include <cstring>
+
 #include "DeadlineBackstop.h"
 #include "Hardware.h"
+
+namespace {
+// Releases the timer makes on its own, and the emergency input, never carry
+// a reported client name, even when they happen inside a client's request.
+bool carriesClient(TimerEventType type) {
+  switch (type) {
+    case TimerEventType::Boot:
+    case TimerEventType::Expired:
+    case TimerEventType::ShareLinkExpired:
+    case TimerEventType::EmergencyRelease:
+    case TimerEventType::EmergencyInputActivated:
+    case TimerEventType::EmergencyInputCleared:
+      return false;
+    default:
+      return true;
+  }
+}
+}  // namespace
 
 void TimerController::begin() {
   state_ = TimerState::Open;
@@ -64,7 +84,11 @@ bool TimerController::settleDue(uint32_t nowMs) {
   bluetoothEventAppId_ = 0;
   shareLinkEvent_ = false;
 #endif
+  char client[kEventClientSize];
+  memcpy(client, eventClient_, sizeof(client));
+  eventClient_[0] = '\0';
   tick(nowMs);
+  memcpy(eventClient_, client, sizeof(eventClient_));
 #if defined(SMART_TIMER_HARDWARE_V2)
   bluetoothEventAppId_ = appId;
   shareLinkEvent_ = shareLink;
@@ -274,6 +298,15 @@ TimerSnapshot TimerController::snapshot(uint32_t nowMs) const {
           pauseAllowed_, sealAllowed_};
 }
 
+void TimerController::setEventClient(const char* name) {
+  memset(eventClient_, 0, sizeof(eventClient_));
+  if (name == nullptr) {
+    return;
+  }
+  const size_t length = strnlen(name, sizeof(eventClient_) - 1);
+  memcpy(eventClient_, name, length);
+}
+
 void TimerController::setControlPolicy(bool allowPause, bool allowSeal) {
   pauseAllowed_ = allowPause;
   sealAllowed_ = allowSeal;
@@ -347,6 +380,10 @@ const char* TimerController::eventName(TimerEventType type) {
       return "bluetooth_pairing_revoked";
     case TimerEventType::ShareLinkExpired:
       return "share_link_expired";
+    case TimerEventType::OtaWithoutPressChanged:
+      return "ota_without_press_changed";
+    case TimerEventType::MaxDurationChanged:
+      return "max_duration_changed";
     case TimerEventType::Boot:
     default:
       return "boot";
@@ -434,4 +471,8 @@ void TimerController::recordEvent(TimerEventType type, uint32_t nowMs,
                     , bluetoothEventAppId_, shareLinkEvent_
 #endif
                     };
+  if (eventClient_[0] != '\0' && carriesClient(type)) {
+    memcpy(events_[index].client, eventClient_, sizeof(events_[index].client));
+    events_[index].client[sizeof(events_[index].client) - 1] = '\0';
+  }
 }

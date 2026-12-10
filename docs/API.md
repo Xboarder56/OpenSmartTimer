@@ -101,6 +101,14 @@ Browser mutations are allowed only when `Origin` is absent or exactly `http://<H
 
 Every API request must also be addressed to the timer by an IP address, a single-label name (`smarttimer`) or a name under a private suffix (`.local`, `.lan`, `.home.arpa`, `.internal`, `.localdomain`, `.home`); any other `Host` gets `403 host_rejected`. This keeps a website that re-points its own domain at the timer (DNS rebinding) out of the API. A local DNS name under a public domain you own is refused too; use the IP address or `.local` name instead. Requests over the timer's own setup access point are exempt, because phones open setup under their captive-portal check's name.
 
+A client may send an optional `X-OST-Client` header naming itself, for example
+`X-OST-Client: EOM plugin`. The timer attaches it to the events that request
+records, and the timer page shows it in Recent activity as the name the client
+reported. It is unauthenticated and display-only: any client can send any name,
+and it grants nothing. After trimming spaces and tabs it must be 1–16 printable
+ASCII characters; any other value is ignored without rejecting the request.
+Bluetooth, relay, expiry, emergency and boot events never carry it.
+
 JSON Schema files for the core local API live under
 [`schemas/local/`](schemas/local/); covered endpoint sections link to their
 schemas. The directory README lists coverage and remaining gaps, including
@@ -906,8 +914,17 @@ wifi_standalone, wifi_disconnected, wifi_dhcp_timeout,
 ota_started, ota_succeeded, ota_failed,
 restart_requested, device_renamed, identify_started,
 access_point_configured, bluetooth_pairing_started,
-bluetooth_pairing_completed, bluetooth_pairing_revoked, share_link_expired
+bluetooth_pairing_completed, bluetooth_pairing_revoked, share_link_expired,
+ota_without_press_changed, max_duration_changed
 ```
+
+`ota_without_press_changed` records the owner turning
+[updates without the Reset press](#updates-without-the-reset-press) on
+(`value_ms` 1) or off (`value_ms` 0); an "off" that could not be saved still
+records, because it applies until restart. `max_duration_changed` records a new
+maximum timer length in `value_ms`. Events recorded by
+a request that sent a valid `X-OST-Client` header include `"client"` with that
+name (JSON-escaped); the field is absent otherwise.
 
 ### Capabilities
 

@@ -79,6 +79,7 @@ const EVENT_NAMES = [
   'ota_failed', 'restart_requested', 'device_renamed', 'identify_started',
   'access_point_configured', 'bluetooth_pairing_started',
   'bluetooth_pairing_completed', 'bluetooth_pairing_revoked', 'share_link_expired',
+  'ota_without_press_changed', 'max_duration_changed',
 ];
 
 const app = {
@@ -956,7 +957,11 @@ function renderRecentActivity() {
     const title = document.createElement('strong');
     const detail = document.createElement('small');
     const sequence = event.session_sequence ? t(' · session {session}', { session: event.session_sequence }) : '';
-    title.textContent = eventDisplayName(event.event_type);
+    title.textContent = event.event_type === 'ota_without_press_changed'
+      ? t(event.value_ms ? 'Update without pressing Reset turned on' : 'Update without pressing Reset turned off')
+      : event.event_type === 'max_duration_changed'
+        ? t('Maximum timer length set to {duration}', { duration: formatTime(event.value_ms) })
+        : eventDisplayName(event.event_type);
     detail.textContent = t('State: {state}', { state: t(event.state) }) + sequence;
     copy.append(title, detail);
     const when = document.createElement('time');

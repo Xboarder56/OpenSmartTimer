@@ -114,6 +114,23 @@ int main() {
                           "192.168.1.42.nip.io", "timer.local:8o", "timer local", ".local.com", "[x]evil.com", "[fe80::1]evil", "[]", "[fe80::1]:"}) {
     assert(!HttpRequestFields::localHost(bad));
   }
+  // X-OST-Client: 1-16 printable ASCII after trimming; otherwise ignored.
+  {
+    char name[17];
+    assert(HttpRequestFields::clientName("EOM plugin", name, sizeof(name)) && std::string(name) == "EOM plugin");
+    assert(HttpRequestFields::clientName("  \tEOM \t ", name, sizeof(name)) && std::string(name) == "EOM");
+    assert(HttpRequestFields::clientName("0123456789abcdef", name, sizeof(name)) &&
+           std::string(name) == "0123456789abcdef");
+    assert(HttpRequestFields::clientName("a\"b\\c{}<>", name, sizeof(name)) && std::string(name) == "a\"b\\c{}<>");
+    for (const char* bad : {"", "   ", "0123456789abcdefg", "tab\tinside", "new\nline", "caf\xc3\xa9", "\x7f"}) {
+      std::strcpy(name, "left over");
+      assert(!HttpRequestFields::clientName(bad, name, sizeof(name)));
+      assert(name[0] == '\0');
+    }
+    assert(!HttpRequestFields::clientName(nullptr, name, sizeof(name)) && name[0] == '\0');
+    char small[16];
+    assert(!HttpRequestFields::clientName("short", small, sizeof(small)));
+  }
   // V1 event-stream Host lines: single, complete and local only.
   {
     auto feed = [](std::initializer_list<std::string> lines) {

@@ -29,6 +29,11 @@ class HttpRequestFields {
   // single-label name or a name under a non-public suffix such as .local.
   // Rejects DNS-rebinding requests that carry an attacker's domain.
   static bool localHost(const char* host);
+  // The optional X-OST-Client header: a name the client reports for Recent
+  // activity. Unauthenticated and display-only. Copies 1-16 printable ASCII
+  // characters after trimming spaces and tabs into output (size >= 17);
+  // anything else is ignored, leaving output empty and returning false.
+  static bool clientName(const char* text, char* output, size_t size);
   // Applies one header line read by the V1 event-stream reader, which keeps
   // only the first `captured` bytes of a line `length` bytes long. A Host is
   // trusted only if it is the request's single, complete Host line.

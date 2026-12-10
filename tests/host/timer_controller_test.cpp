@@ -580,6 +580,70 @@ int main() {
   }
 #endif
 
+  {
+    // Every event type has its own wire name; only Boot is "boot".
+    std::vector<std::string> names;
+    for (uint8_t value = 0; value <= static_cast<uint8_t>(TimerEventType::MaxDurationChanged); ++value) {
+      const std::string name = TimerController::eventName(static_cast<TimerEventType>(value));
+      assert(value == 0 || name != "boot");
+      assert(std::find(names.begin(), names.end(), name) == names.end());
+      names.push_back(name);
+    }
+    assert(names[30] == "ota_without_press_changed");
+    assert(names[31] == "max_duration_changed");
+  }
+  {
+    // A client-reported name (X-OST-Client) is attached to the events its
+    // request records, never to boot, expiry or emergency events, and the
+    // scope guard clears it on every exit.
+    TimerController named;
+    named.begin();
+    assert(named.eventAt(0).client[0] == '\0');
+    {
+      const TimerEventClientScope scope(named);
+      named.setEventClient("EOM plugin");
+      assert(named.start(1000, 1000));
+      const TimerEvent started = named.eventAt(named.eventCount() - 1);
+      assert(started.type == TimerEventType::Started && std::string(started.client) == "EOM plugin");
+      // A deadline that passed before this request is not the client's doing.
+      assert(!named.adjust(60000, 2500));
+      const TimerEvent expired = named.eventAt(named.eventCount() - 1);
+      assert(expired.type == TimerEventType::Expired && expired.client[0] == '\0');
+      assert(named.start(60000, 3000));  // the request keeps its own name
+      assert(std::string(named.eventAt(named.eventCount() - 1).client) == "EOM plugin");
+      named.setEmergencyInputActive(true, 3100);  // releases inside the request
+      const TimerEvent emergency = named.eventAt(named.eventCount() - 1);
+      assert(emergency.type == TimerEventType::EmergencyRelease && emergency.client[0] == '\0');
+      assert(named.eventAt(named.eventCount() - 2).type == TimerEventType::EmergencyInputActivated);
+      assert(named.eventAt(named.eventCount() - 2).client[0] == '\0');
+      named.setEmergencyInputActive(false, 3200);
+      assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+      named.recordEvent(TimerEventType::OtaWithoutPressChanged, 3300, 1);
+      assert(std::string(named.eventAt(named.eventCount() - 1).client) == "EOM plugin");
+    }
+    // The scope ended: later events carry no name.
+    assert(named.start(60000, 4000));
+    assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+    assert(named.stop(false, 4100));
+    {
+      const TimerEventClientScope scope(named);
+      // Longer names are cut to the stored 16 characters.
+      named.setEventClient("0123456789abcdefXYZ");
+      named.recordEvent(TimerEventType::MaxDurationChanged, 4200, 3600000);
+      assert(std::string(named.eventAt(named.eventCount() - 1).client) == "0123456789abcdef");
+      named.setEventClient("");  // cleared mid-request
+      named.recordEvent(TimerEventType::MaxDurationChanged, 4300, 7200000);
+      assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+      named.setEventClient("app");
+    }
+    named.recordEvent(TimerEventType::RestartRequested, 4400);
+    assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+    // A guard clears a name left behind by an earlier setter, too.
+    named.setEventClient("stale");
+    { const TimerEventClientScope scope(named); named.recordEvent(TimerEventType::DeviceRenamed, 4500); }
+    assert(named.eventAt(named.eventCount() - 1).client[0] == '\0');
+  }
+
   std::cout << "timer safety tests passed\n";
   return 0;
 }

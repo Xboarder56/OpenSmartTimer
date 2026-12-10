@@ -68,7 +68,8 @@ void WebApplication::begin() {
   }
   commandAuthority_.begin(bootId_);
   minimumObservedFreeHeapBytes_ = Platform::minimumFreeHeapBytes();
-  const char* headers[] = {"Origin", "Host", "Sec-Fetch-Site", "Content-Type"};
+  const char* headers[] = {"Origin", "Host", "Sec-Fetch-Site", "Content-Type",
+                           "X-OST-Client"};
   server_.collectHeaders(headers, sizeof(headers) / sizeof(headers[0]));
   registerEventStreamHook();
   registerStaticRoutes();
@@ -126,7 +127,11 @@ void WebApplication::loop(uint32_t nowMs) {
     noteHeapLowWater(freeHeap);
   }
   ResetTrace::mark(ResetTrace::kWeb);
-  server_.handleClient();
+  {
+    // A name an HTTP client reports applies to its own request only.
+    const TimerEventClientScope client(timer_);
+    server_.handleClient();
+  }
   ResetTrace::mark(ResetTrace::kWebAfter);
   requestFields_.clear();
   requestIsJson_ = false;
