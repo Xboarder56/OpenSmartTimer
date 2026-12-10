@@ -142,7 +142,8 @@
       "additionalProperties": true,
       "properties": {
         "physical_arm_required": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "False while the owner's 'Update without pressing Reset' setting is on."
         },
         "firmware_only": {
           "type": "boolean"

@@ -90,7 +90,7 @@ Common status codes:
 | `200` | Request completed |
 | `202` | Accepted; network transition or restart follows |
 | `400` | Invalid or missing input |
-| `403` | Origin or host rejected, or OTA not physically armed |
+| `403` | Origin or host rejected, or OTA not physically armed (and [updates without the Reset press](#updates-without-the-reset-press) off or not allowed for this request) |
 | `404` | Unknown API route |
 | `409` | Valid request not allowed in the current device/timer state |
 | `410` | Retired vendor cloud operation |
@@ -160,8 +160,10 @@ checking captured hardware responses.
 | `GET /api/v1/events/stream` | Open a full-status SSE stream; at most two clients on V1, three on V2 |
 | `GET /api/v1/capabilities` | Discover limits and supported features |
 | `POST /api/v1/ota/prepare` | Validate metadata and reserve a quiet OTA window |
-| `POST /api/v1/ota` | Physically armed, validated firmware upload |
-| `POST /api/v1/ota/download` | V2-only, physically armed download and install of the newest signed release over the timer's own Wi-Fi |
+| `GET /api/v1/ota/settings` | Read whether local updates skip the Reset press |
+| `POST /api/v1/ota/settings` | Save `without_press`; turning it on uses up a Reset-press arm while open |
+| `POST /api/v1/ota` | Physically armed (or owner-waived), validated firmware upload |
+| `POST /api/v1/ota/download` | V2-only, physically armed (or owner-waived) download and install of the newest signed release over the timer's own Wi-Fi |
 
 ## Status
 
@@ -211,6 +213,7 @@ Example while running on station Wi-Fi:
   "ota_armed": false,
   "ota_armed_remaining_ms": 0,
   "ota_unverified_allowed": false,
+  "ota_without_press": false,
   "identifying": false,
   "station_connected": true,
   "station_ip": "192.168.1.42",
@@ -251,6 +254,7 @@ Response fields:
 | `uptime_ms` / `server_time_ms` | Wraparound-safe device monotonic time |
 | `ota_armed_remaining_ms` | Physical update window remaining; zero when disarmed |
 | `ota_unverified_allowed` | `true` only after a second physical short press during the current arm window; permits one otherwise-unrecognized application image and is never persistent |
+| `ota_without_press` | The owner's saved setting that updates (local page and approved Bluetooth apps) need no Reset press (see [Updates without the Reset press](#updates-without-the-reset-press)); `ota_armed` still reports only the physical arm |
 | `ota_download` | V2 only. On-device download progress: `state` is `idle`, `checking`, `downloading`, `installing` or `failed`; except when idle it also has `received_bytes`, `total_bytes`, `version` and `error` (see [Download on the timer](#download-on-the-timer-v2)) |
 | `ap_security` | `open` or `wpa2`; this protects the setup AP only, not REST access through the router LAN |
 | `ap_password_set` | Whether an AP password exists; the password itself is never returned |
@@ -1482,7 +1486,7 @@ For recovery from an allowlist mismatch—such as a newer legitimate vendor main
 
 This one-use override bypasses only the project marker and known-vendor allowlist. Target-family header validation (V1 ESP8266/DOUT/4 MB/40 MHz or V2 ESP32-C3/DIO/4 MB/80 MHz), OTA capacity, declared/actual length and CRC32, same-origin enforcement, and the open-timer requirement remain active. It is held only in RAM, does not extend the original five-minute window, expires or disappears on reboot, and is consumed when an upload begins even if that attempt fails. Size and CRC establish transfer integrity, not hardware compatibility or authenticity; a wrong image can remove all web recovery. The amber indicator cannot safely signal this mode because it represents energized lock-driver state.
 
-The prepare step responds with `{"ready":true,"quiet_window_ms":10000,"unverified_firmware_allowed":false}` (the last flag reflects the physical authorization). It does not write flash or consume the physical arm. It reserves ten seconds for the matching upload; the quiet window is extended while upload chunks arrive. Direct `POST /api/v1/ota` remains supported for existing clients, but cannot warn other browsers before its upload begins. All SSE streams are closed before the quiet/upload window. During a reserved/uploading window, other HTTP traffic receives:
+The prepare step responds with `{"ready":true,"quiet_window_ms":10000,"unverified_firmware_allowed":false}` (the last flag is true after the second Reset press, or while [updates without the Reset press](#updates-without-the-reset-press) applies to the request). It does not write flash or consume the physical arm. It reserves ten seconds for the matching upload; the quiet window is extended while upload chunks arrive. Direct `POST /api/v1/ota` remains supported for existing clients, but cannot warn other browsers before its upload begins. All SSE streams are closed before the quiet/upload window. During a reserved/uploading window, other HTTP traffic receives:
 
 ```json
 {"error":"firmware update in progress","code":"ota_in_progress","state":"open","retry_after_ms":30000}
@@ -1490,18 +1494,73 @@ The prepare step responds with `{"ready":true,"quiet_window_ms":10000,"unverifie
 
 There is deliberately no remote OTA-arm endpoint.
 
+### Updates without the Reset press
+
+Response schema (GET and POST): [`schemas/local/ota-settings.schema.json`](schemas/local/ota-settings.schema.json).
+Request schema: [`schemas/local/ota-settings-request.schema.json`](schemas/local/ota-settings-request.schema.json).
+
+An owner who updates often can save a setting that stands in for both Reset
+presses. While it is on, `POST /api/v1/ota/prepare`, `POST /api/v1/ota` and
+`POST /api/v1/ota/download`, and the Bluetooth management update and download
+commands from an approved app, accept a request without the physical arm, and
+an upload may carry firmware that is neither OpenSmartTimer nor a known vendor
+image (`unverified_firmware_allowed` is `true`). Everything else still applies:
+the timer must be open, an HTTP request must come from the timer's own page
+(trusted `Host`, same origin), a Bluetooth request from an approved,
+authenticated app, and the image is checked for the model's header, size and
+CRC32. The relay has no update command.
+
+```sh
+curl http://smarttimer.local/api/v1/ota/settings
+curl -X POST -d 'without_press=true' http://smarttimer.local/api/v1/ota/settings
+```
+
+```json
+{"without_press": true}
+```
+
+Without a press, an HTTP request is also refused (`403 ota_not_armed`) unless
+its `Host` names the timer (IP address or a local name, even on the timer's own
+access point), it is not marked `Sec-Fetch-Site: cross-site`, and it does not
+arrive over the timer's setup access point while that network is open (no
+WPA2 password). A Reset press still works in all of those cases. While the
+setting is on, `/api/v1/capabilities` reports `ota.physical_arm_required` as
+`false`; the `unverified_override*` fields still describe the one-use second
+press, which the setting makes unnecessary.
+
+Turning it on needs an open timer (`409 timer_active`) and an active Reset-press
+arm (`403 ota_not_armed`), and uses that arm up, so it can never be switched on
+from the network alone. Turning it off needs no press or open timer, but like
+other settings it waits while an update, a relay maintenance window or a
+restart is in progress (`409`/`503`). It takes effect at once, and if the save
+fails (`503 storage_failed`) it stays off until the next restart and is written
+with the next successful save of any setting; send it again. It is off by
+default, after the ten-second factory reset, when the saved record is damaged,
+and on V2 when the settings storage cannot be opened at boot. Firmware older
+than 1.1.0 does not know the setting: a factory reset done while such firmware
+is installed leaves it as it was, so turn it off before installing older
+firmware. On V1, a factory reset whose save fails leaves it on after the
+restart, and so does a V2 factory reset that cannot record itself before
+restarting. The setting can only be changed through this endpoint, not over
+Bluetooth management or the relay.
+
+With it on, anyone who can reach the timer on the local network, and any
+approved Bluetooth app, can install any firmware while the timer is open,
+including firmware that never opens the lock. Leave it off unless that network
+and those apps are trusted.
+
 ### Download on the timer (V2)
 
 `POST /api/v1/ota/download` lets a V2 download the newest signed release for its
 model from the configured update site over its own station Wi-Fi, instead of
 receiving the image from a browser or the Bluetooth app. It needs the same
-physical authorization as an upload: an open timer and the Reset-button arm,
-which the download uses up. The optional `release_version` names the version
+authorization as an upload: an open timer and the Reset-button arm, which the
+download uses up, or [updates without the Reset press](#updates-without-the-reset-press). The optional `release_version` names the version
 the person approved; if the site now offers a different one, the download stops.
 
 ```sh
 curl -X POST -H 'Content-Type: application/json' \
-  -d '{"release_version":"1.0.0"}' http://smarttimer.local/api/v1/ota/download
+  -d '{"release_version":"1.1.0"}' http://smarttimer.local/api/v1/ota/download
 ```
 
 `202 {"started":true}` means the download is running; follow `ota_download` in
@@ -1568,7 +1627,7 @@ These text routes preserve compatibility with the legacy vendor UI contract. The
 | `GET /UpdateCheck` | Always `false`; cloud update checking is disabled |
 | `POST /UpdateRun` | HTTP 410; cloud updating is disabled |
 | `GET /update` | Opens the local interface |
-| `POST /update` | Same physically armed firmware-only OTA flow as `/api/v1/ota` |
+| `POST /update` | Same firmware-only OTA flow and authorization as `/api/v1/ota` |
 
 The older 1.3 vendor `/mqtt`, `/mqttStop`, and `/pwValidation` routes are intentionally absent because they belonged to its remote-broker/password design. `/description.xml` UPnP discovery is also not reproduced; mDNS provides local discovery without the vendor service model.
 

@@ -49,6 +49,8 @@ RESPONSES = {
     ("POST", "/system/identify"): "system-identify-response",
     ("POST", "/system/restart"): "system-restart-response",
     ("POST", "/ota/prepare"): "ota-prepare-response",
+    ("GET", "/ota/settings"): "ota-settings",
+    ("POST", "/ota/settings"): "ota-settings",
     ("POST", "/ota/download"): "ota-download-response",
 }
 for action in ("start", "stop", "release", "pause", "resume", "adjust", "seal", "lock-controls"):
@@ -69,6 +71,7 @@ REQUESTS = {
     ("POST", "/wifi/configure"): "wifi-configure-request",
     ("PUT", "/device/name"): "device-name-update-request",
     ("POST", "/ota/prepare"): "ota-prepare-request",
+    ("POST", "/ota/settings"): "ota-settings-request",
     ("POST", "/ota/download"): "ota-download-request",
 }
 

@@ -227,9 +227,37 @@ def verify_ble_management(application: str, management: str, protocol: str,
         require(bound in protocol, f"management frame bound missing: {bound}")
     begin = method_body(web_management, "WebApplication::routeBluetoothOtaBegin")
     for gate in ("bluetoothOtaActive_ || otaQuietActive(nowMs)", "!timer_.isOpen()",
-                 "network_.scanInProgress()", "!otaArmed(nowMs)", "parseOtaMetadata(",
-                 "otaArmedUntilMs_ = 0", "otaBeginImage(nowMs)"):
+                 "network_.scanInProgress()", "!otaPermitted(nowMs)", "parseOtaMetadata(",
+                 "otaArmedUntilMs_ = 0", "otaBeginImage(nowMs)",
+                 "const bool unverifiedAllowed = otaUnverifiedPermitted(nowMs);"):
         require(gate in begin, f"BLE OTA admission safeguard missing: {gate}")
+    # An update needs the physical arm or the owner's saved setting, and that
+    # setting can only be turned on with the physical arm.
+    require(method_body(web, "WebApplication::otaPermitted").split() ==
+            "return otaArmed(nowMs) || (otaWithoutPress() && otaWaiverReachable());".split(),
+            "OTA admission must be the physical arm or the owner's saved setting only")
+    require(method_body(web, "WebApplication::otaUnverifiedPermitted").split() ==
+            "return otaUnverifiedAllowed(nowMs) || (otaWithoutPress() && otaWaiverReachable());".split(),
+            "unrecognized firmware must need the second press or the owner's saved setting")
+    require("const bool unverifiedAllowed = otaUnverifiedPermitted(nowMs);"
+            in method_body(web, "WebApplication::handleOtaUpload"),
+            "HTTP uploads must use the unrecognized-firmware rule")
+    for route in ("WebApplication::handleOtaPrepare", "WebApplication::routeOtaDownload"):
+        require("if (!otaPermitted(nowMs)) {" in method_body(web, route),
+                f"OTA admission safeguard missing in {route}")
+    reachable = method_body(web, "WebApplication::otaWaiverReachable")
+    require(all(gate in reachable for gate in (
+        "HttpRequestFields::localHost(server_.header(\"Host\").c_str())", "\"cross-site\"",
+        "!requestFromAccessPoint() || network_.accessPointStartedSecured()")),
+        "updates without the Reset press must refuse rebinding, cross-site and open-AP requests")
+    settings = method_body(web, "WebApplication::routeOtaSettingsSet")
+    require("!timer_.isOpen()" in settings and "!otaArmed(nowMs)" in settings and
+            settings.index("!otaArmed(nowMs)") < settings.index("setUpdatesWithoutPress(true)"),
+            "turning on updates without the Reset press must need an open timer and the physical arm")
+    require(web.count("setUpdatesWithoutPress(true)") == 1 and "otaArmedUntilMs_ = 0;" in settings and
+            settings.index("setUpdatesWithoutPress(true)") < settings.index("otaArmedUntilMs_ = 0;") and
+            "otaUnverifiedAllowed_ = false;" in settings,
+            "turning on updates without the Reset press must use up the press, in one place only")
     require("otaAcceptBytes(data, length)" in method_body(web_management, "WebApplication::manageOtaChunk")
             and "otaCompleteImage();" in method_body(web_management, "WebApplication::routeBluetoothOtaFinish")
             and "otaAbortImage();" in method_body(web_management, "WebApplication::routeBluetoothOtaAbort"),

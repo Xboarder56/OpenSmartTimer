@@ -11,6 +11,7 @@ project_dir = env.subst("$PROJECT_DIR")
 build_dir = env.subst("$BUILD_DIR")
 output_path = os.path.join(build_dir, "generated_web_assets.h")
 patch_update_policy = run_path(os.path.join(project_dir, "scripts/build/update_source.py"))["patch_update_policy"]
+web_minify = run_path(os.path.join(project_dir, "scripts/build/web_minify.py"))
 asset_paths = [
     "web/index.html",
     "web/styles.css",
@@ -38,6 +39,8 @@ for relative_path in asset_paths:
         data = source.read()
     if relative_path == "web/index.html":
         data = patch_update_policy(data, Path(project_dir))
+    # Only the embedded copy is minified; web/ and relay/spa/ stay readable.
+    data = web_minify["minify"](relative_path, data)
     compressed = gzip.compress(data, compresslevel=9, mtime=0)
     # Python versions disagree on the header's OS byte (255 or 3 for Unix),
     # which made images built on macOS and in CI differ. Fix it at 255,
@@ -63,5 +66,6 @@ env.Append(CPPPATH=[build_dir])
 env.Depends(
     "$BUILD_DIR/${PROGNAME}.elf",
     [os.path.join(project_dir, path) for path in asset_paths +
-     ["include/ReleaseUpdateConfig.h", "scripts/build/update_source.py"]],
+     ["include/ReleaseUpdateConfig.h", "scripts/build/update_source.py"] +
+     list(web_minify["SOURCE_FILES"])],
 )

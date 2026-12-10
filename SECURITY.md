@@ -44,6 +44,11 @@ physical-device checks.
   signing key and verify the exact model and published artifact. When a V2
   downloads a release itself, HTTPS does not validate the server certificate:
   the signature and SHA-256 are the only trust, as for a browser download.
+  An owner can turn on **Update without pressing Reset** (one Reset press to
+  turn on, saved until turned off or a factory reset). It then lets anyone who
+  reaches the timer's page on the LAN, and any approved Bluetooth app, install
+  any firmware while the timer is open, including firmware that never opens
+  the lock.
 
 ## Relay deployment
 

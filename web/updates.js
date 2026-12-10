@@ -207,9 +207,13 @@
   }
   // Physical Reset allowance, worded identically on both pages. Only the
   // title is a live region, so a refreshed countdown is not announced.
-  function allowance(root, status, translate = s => s) {
+  // withoutPress: the caller honours the owner's "Update without pressing
+  // Reset" setting (the timer page and the Bluetooth app both do).
+  function allowance(root, status, translate = s => s, withoutPress = false) {
     const minutes = Math.max(1, Math.round((status.ota_armed_remaining_ms || 0) / 60000));
-    const [state, title, detail] = !status.ota_armed
+    const [state, title, detail] = withoutPress && status.ota_without_press && !status.ota_armed
+      ? ['recovery', 'Updates without Reset are on', 'Anyone on your network or a paired app can install firmware while the timer is unlocked.']
+      : !status.ota_armed
       ? ['locked', 'Updates are locked', 'Briefly press Reset on the unlocked timer to allow an update for five minutes.']
       : status.ota_unverified_allowed
         ? ['recovery', 'Recovery mode', 'Updates allowed for about {minutes} min, including one unverified recovery image.']

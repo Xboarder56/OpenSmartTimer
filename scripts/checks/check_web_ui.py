@@ -168,9 +168,14 @@ def main():
             not re.search(r"\.settings-section \.mode-switch\s*\{[^}]*display:\s*flex;[^}]*margin-top:\s*0", css) or
             not re.search(r"\.settings-section \.mode-switch input\s*\{[^}]*width:\s*1px;[^}]*min-height:\s*1px;[^}]*margin:\s*0", css)):
         errors.append("settings label rules can override the Bluetooth switch geometry")
-    if (not re.search(r"\.bluetooth-actions\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap", css) or
-            not re.search(r"\.bluetooth-actions button\s*\{[^}]*width:\s*auto;[^}]*flex:\s*0 0 auto", css)):
-        errors.append("Bluetooth pairing action can stretch into an oversized button")
+    # The switch and Pair device each take a full-width row, like the page's
+    # other action rows; a shared flex row wrapped Pair device to one side.
+    if (not re.search(r"\.bluetooth-actions\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\)", css) or
+            not re.search(r"\.bluetooth-actions button\s*\{[^}]*width:\s*100%", css) or
+            re.search(r"\.bluetooth-actions\s*\{[^}]*display:\s*flex", css)):
+        errors.append("Bluetooth pairing action is not a full-width row below the switch")
+    if not re.search(r"\.bluetooth-app-row \.bluetooth-app-actions\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)", css):
+        errors.append("paired-app buttons can wrap onto a second row")
     if 'id="bluetoothBadge"' in html or not re.search(r'id="bluetoothRevokeButton"[^>]*class="[^"]*hidden', html):
         errors.append("Bluetooth UI retains redundant status or exposes revocation before pairing")
     if ('id="bluetoothPeerScanButton"' in html or

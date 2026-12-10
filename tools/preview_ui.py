@@ -6,9 +6,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 import json
+import os
 import random
 import re
+import runpy
 import secrets
+import tempfile
 import time
 
 
@@ -28,6 +31,9 @@ PREVIEW_BUILD_ID = "000000000000000000000000"
 class PreviewState:
     def __init__(self, hardware_v2=False):
         self.download_demo = False
+        # Stand-in for a Reset press (--demo-ota-armed); never installs anything.
+        self.ota_armed = False
+        self.ota_without_press = False
         self.download = None
         self.hardware_v2 = bool(hardware_v2)
         self.sse_client_limit = 3 if self.hardware_v2 else 2  # matches the firmware
@@ -251,9 +257,10 @@ class PreviewState:
             "server_time_ms": self.uptime_ms(),
             "last_release_reason": self.last_release_reason,
             "share_link_limit_ms": None,
-            "ota_armed": False,
-            "ota_armed_remaining_ms": 0,
+            "ota_armed": self.ota_armed,
+            "ota_armed_remaining_ms": 300000 if self.ota_armed else 0,
             "ota_unverified_allowed": False,
+            "ota_without_press": self.ota_without_press,
             **({"ota_download": self.download_status()} if self.hardware_v2 else {}),
             "identifying": False,
             "wifi_state": self.wifi_state,
@@ -411,7 +418,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 raise ValueError("Do not mix JSON and query fields")
             strings = {"ssid", "password", "security", "name", "operation_id", "if_boot_id", "if_session_id"}
             numbers = {"duration_ms", "min_ms", "max_ms", "delta_ms", "image_size"}
-            booleans = {"use_device_name", "keep_password", "standalone", "sealed", "allow_pause", "allow_control_lock"}
+            booleans = {"use_device_name", "keep_password", "standalone", "sealed", "allow_pause", "allow_control_lock", "without_press"}
             for key, value in values.items():
                 if key == "if_session_id" and value is None:
                     continue
@@ -520,6 +527,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 "ap_password_set": snapshot["ap_password_set"],
                 "ap_uses_device_name": snapshot["ap_uses_device_name"],
             })
+            return
+        if path == "/api/v1/ota/settings":
+            self.send_json({"without_press": STATE.ota_without_press})
             return
         if path == "/api/v1/timer/controls":
             self.send_json({"allow_pause": STATE.pause_allowed, "allow_control_lock": STATE.control_lock_allowed, "recovered": False})
@@ -846,7 +856,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 self.send_error_json("firmware updates require an open timer", 409, "timer_active")
             else:
                 values = self.read_form()
-                STATE.download = {"started": time.monotonic(), "version": values.get("release_version") or "1.0.0",
+                STATE.download = {"started": time.monotonic(), "version": values.get("release_version") or "1.1.0",
                                   "fail": values.get("release_version") == "9.9.9"}
                 self.send_json({"started": True}, 202)
             return
@@ -928,6 +938,25 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             if path == "/api/v1/wifi/scan":
                 STATE.scan_started_at = time.monotonic()
                 self.send_json({"state": "scanning", "retry_in_ms": 50, "networks": []}, 202)
+                return
+            if path == "/api/v1/ota/settings":
+                value = str(values.get("without_press", "")).lower()
+                if value not in {"true", "false", "1", "0"}:
+                    self.send_error_json("send without_press as a boolean", 400, "invalid_field")
+                    return
+                enable = value in {"true", "1"}
+                if enable and not STATE.ota_without_press:
+                    if STATE.state != "open":
+                        self.send_error_json("firmware settings require an open timer", 409, "timer_active")
+                        return
+                    if not STATE.ota_armed:
+                        self.send_error_json("press and release the Reset button within two seconds to arm OTA while open",
+                                             403, "ota_not_armed")
+                        return
+                    STATE.ota_armed = False
+                STATE.ota_without_press = enable
+                STATE.state_revision += 1
+                self.send_json({"without_press": STATE.ota_without_press})
                 return
             if path == "/api/v1/timer/controls":
                 if STATE.state != "open":
@@ -1160,6 +1189,18 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         print(f"{self.address_string()} - {message % args}")
 
 
+def serve_minified_copy():
+    """Point the preview at a minified copy of web/, as the firmware embeds it."""
+    global WEB_ROOT, MINIFIED_DIRECTORY
+    minify = runpy.run_path(str(PROJECT_ROOT / "scripts/build/web_minify.py"))["minify"]
+    MINIFIED_DIRECTORY = tempfile.TemporaryDirectory(prefix="ost-preview-")
+    target = Path(MINIFIED_DIRECTORY.name)
+    for source in sorted(WEB_ROOT.iterdir()):
+        if source.is_file():
+            (target / source.name).write_bytes(minify("web/" + source.name, source.read_bytes()))
+    WEB_ROOT = target
+
+
 def main():
     global STATE
     parser = ArgumentParser(description="Preview the Smart Timer web UI with mock device state")
@@ -1167,11 +1208,20 @@ def main():
     parser.add_argument("--v2", action="store_true", help="Preview V2 Bluetooth pairing, control, and diagnostics")
     parser.add_argument("--demo-download", action="store_true",
                         help="V2: simulate an on-device update download (release_version 9.9.9 fails)")
+    parser.add_argument("--demo-ota-armed", action="store_true",
+                        help="Start as if Reset had been pressed (uploads stay disabled)")
+    parser.add_argument("--minified", action="store_true",
+                        default=os.environ.get("OST_PREVIEW_MINIFIED") == "1",
+                        help="Serve web/ as the firmware embeds it, minified (also OST_PREVIEW_MINIFIED=1)")
     args = parser.parse_args()
+    if args.minified:
+        serve_minified_copy()
     STATE = PreviewState(hardware_v2=args.v2)
     STATE.download_demo = args.v2 and args.demo_download
+    STATE.ota_armed = args.demo_ota_armed
     server = ThreadingHTTPServer(("127.0.0.1", args.port), PreviewHandler)
-    print(f"Smart Timer {'V2' if args.v2 else 'V1'} UI preview: http://127.0.0.1:{args.port}")
+    print(f"Smart Timer {'V2' if args.v2 else 'V1'} UI preview{' (minified)' if args.minified else ''}: "
+          f"http://127.0.0.1:{args.port}")
     print("Press Ctrl-C to stop. This mock does not validate firmware or hardware safety.")
     try:
         server.serve_forever()

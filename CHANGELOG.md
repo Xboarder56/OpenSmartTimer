@@ -2,6 +2,26 @@
 
 User-facing changes to OpenSmartTimer firmware, its browser apps and the relay. Versions follow `firmware_version` in `platformio.ini`. An **Unreleased** label identifies changes that have not been published.
 
+## [1.1.0] - Unreleased
+
+### Timer page
+
+- The timer page now takes less space in the firmware, leaving room for future features.
+- New setting under **Firmware**: **Update without pressing Reset**. When it is on, you can install updates from the timer page or the Bluetooth app without pressing Reset first, and the extra warning for firmware the timer does not recognize is skipped. Turning it on needs one Reset press and a confirmation; it then stays on after restarts until you turn it off or reset the timer to factory settings. Leave it off unless you trust everyone on your network and every paired app: while it is on, anyone who can open the timer page, and any paired Bluetooth app, can install any firmware while the timer is unlocked, including firmware that would never open the lock.
+- The buttons for each paired app under **Bluetooth** (**Save**, **Replace**, **Remove**) now sit in one even row, and **Pair device** spans the full width below the switch.
+
+### Network (V2 Smart Timer only)
+
+- V2 now uses IPv4 only. This frees memory and firmware space on V2. On almost every home network you will notice no difference: the timer page, the Bluetooth app setup and remote sharing all keep working as before.
+
+### Known limits
+
+- V2 cannot join a network that offers only IPv6, and remote sharing cannot reach a relay server that is reachable only over IPv6. Use a network or relay server address that supports IPv4. V1 was already IPv4-only.
+- **Update without pressing Reset** can only be turned on or off from the timer page, not from the Bluetooth app.
+- While **Update without pressing Reset** is on, an update from the timer's own setup network still needs a Reset press if that network has no password, or if you opened the page from the sign-in screen your phone shows when it joins. Open the timer page through your home Wi-Fi or by its address, or press Reset as before.
+- Turn **Update without pressing Reset** off before installing a version older than 1.1.0. Older versions do not know this setting, so a factory reset done with one installed would leave it on once you update again.
+- The known limits listed for 1.0.0 still apply.
+
 ## [1.0.0] - Unreleased
 
 The first stable release of OpenSmartTimer, for the MagBound Smart Timer V1 and V2. It includes everything from the 1.0.0 release candidates.

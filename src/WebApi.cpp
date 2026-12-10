@@ -196,6 +196,10 @@ void WebApplication::registerModernRoutes() {
 
   server_.on("/api/v1/ota/prepare", HTTP_POST,
              [this]() { handleOtaPrepare(); });
+  server_.on("/api/v1/ota/settings", HTTP_GET, [this]() {
+    if (allowRequest(false)) sendOtaSettings();
+  });
+  server_.on("/api/v1/ota/settings", HTTP_POST, [this]() { routeOtaSettingsSet(); });
 
   registerOtaRoute("/api/v1/ota");
 #if defined(SMART_TIMER_HARDWARE_V2)
@@ -534,6 +538,56 @@ void WebApplication::sendSessionControls() {
   body += settings.sessionControlsRecovered() ? "true" : "false";
   body += "}";
   sendJson(200, body);
+}
+
+void WebApplication::sendOtaSettings() {
+  sendJson(200, String("{\"without_press\":") + (otaWithoutPress() ? "true" : "false") + "}");
+}
+
+// Local owner setting: updates from the timer page or an approved Bluetooth app
+// without the Reset press (docs/API.md). Turning it on uses up a physical Reset
+// arm, so it cannot be switched on from the network alone. Turning it off needs
+// no press.
+// The setting itself is changed only here, not over Bluetooth or the relay.
+void WebApplication::routeOtaSettingsSet() {
+  if (!allowRequest(true)) {
+    return;
+  }
+  const String value = requestValue("without_press");
+  bool enable;
+  if (value == "true" || value == "1") enable = true;
+  else if (value == "false" || value == "0") enable = false;
+  else {
+    sendError(400, "send without_press as a boolean", "invalid_field");
+    return;
+  }
+  DeviceConfig& settings = network_.settings();
+  if (enable && !settings.updatesWithoutPress()) {
+    const uint32_t nowMs = millis();
+    if (!timer_.isOpen()) {
+      sendError(409, "firmware settings require an open timer", "timer_active");
+      return;
+    }
+    if (!otaArmed(nowMs)) {
+      sendError(403,
+                "press and release the Reset button within two seconds to arm OTA while open",
+                "ota_not_armed");
+      return;
+    }
+    if (!settings.setUpdatesWithoutPress(true)) {
+      sendError(503, "could not save settings; previous settings retained",
+                "storage_failed");
+      return;
+    }
+    // The press that approved this setting is used up.
+    otaArmedUntilMs_ = 0;
+    otaUnverifiedAllowed_ = false;
+  } else if (!enable && !settings.setUpdatesWithoutPress(false)) {
+    sendError(503, "turned off until restart, but could not be saved; try again",
+              "storage_failed");
+    return;
+  }
+  sendOtaSettings();
 }
 
 // Local owner setting. A session in progress keeps whatever pause or lock it

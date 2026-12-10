@@ -39,7 +39,8 @@ while time.time() < deadline:
         time.sleep(3); continue
     if s.get("build_id") == art["build_id"]:
         log("already running the target build"); break
-    if s.get("ota_armed") and s.get("state") == "open" and not s.get("ota_unverified_allowed"):
+    ready = s.get("ota_armed") or s.get("ota_without_press")
+    if ready and s.get("state") == "open" and not s.get("ota_unverified_allowed"):
         log("armed; preparing upload")
         body = f"image_size={len(image)}&image_crc32={crc}".encode()
         req = urllib.request.Request(TIMER + "/api/v1/ota/prepare", data=body, method="POST",

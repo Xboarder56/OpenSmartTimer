@@ -19,6 +19,10 @@ input_paths = [
     "scripts/build/embed_web_assets.py",
     "scripts/build/update_source.py",
     "scripts/build/relay_option.py",
+    # The embedded page is minified; the minifier shapes the served bytes.
+    "scripts/build/web_minify.py",
+    "scripts/build/vendor/rjsmin.py",
+    "scripts/build/vendor/rcssmin.py",
 ]
 for directory in ("include", "src", "web"):
     for root, _directories, files in os.walk(os.path.join(project_dir, directory)):

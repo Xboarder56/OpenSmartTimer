@@ -33,7 +33,13 @@ void DeviceConfig::begin() {
 #if defined(SMART_TIMER_HARDWARE_V2)
   static_assert(kBluetoothOffset + sizeof(StoredBluetooth) <= kEepromSize,
                 "V2 Bluetooth record exceeds allocated storage");
+  static_assert(kBluetoothOffset + sizeof(StoredBluetooth) <= kUpdatePolicyOffset,
+                "EEPROM records overlap");
 #endif
+  static_assert(kControlsOffset + sizeof(StoredControls) <= kUpdatePolicyOffset,
+                "EEPROM records overlap");
+  static_assert(kUpdatePolicyOffset + sizeof(StoredUpdatePolicy) <= kEepromSize,
+                "EEPROM records exceed allocated storage");
 #if defined(SMART_TIMER_HARDWARE_V2)
   storageHealthy_ = false;
   if (!openSmartTimerStorage.begin(kEepromSize)) {
@@ -43,6 +49,7 @@ void DeviceConfig::begin() {
     createIdentityDefaults();
     createAccessPointDefaults();
     recoverControlsOff();  // the owner's saved choice is unknown: fewer holds
+    createUpdatePolicyDefaults();  // unknown: require the Reset press
     return false;
   }
   storageHealthy_ = true;
@@ -101,6 +108,16 @@ void DeviceConfig::begin() {
     // A saved choice that no longer reads back: turn both off (pause can hold
     // the lock indefinitely; locking blocks software release) and report it.
     recoverControlsOff();
+  }
+  openSmartTimerStorage.get(kUpdatePolicyOffset, updatePolicy_);
+  if (updatePolicy_.magic != kUpdatePolicyMagic ||
+      updatePolicy_.version != kUpdatePolicyVersion ||
+      updatePolicy_.withoutPress > 1 || updatePolicy_.reserved != 0 ||
+      updatePolicy_.checksum != checksum(reinterpret_cast<const uint8_t*>(&updatePolicy_),
+                                         sizeof(updatePolicy_) - sizeof(updatePolicy_.checksum))) {
+    // Never saved or unreadable: the Reset press stays required. Nothing is
+    // written until the owner changes the setting.
+    createUpdatePolicyDefaults();
   }
 #if defined(SMART_TIMER_HARDWARE_V2)
   static_assert(kControlsOffset + sizeof(StoredControls) <= kBluetoothOffset,
@@ -413,6 +430,32 @@ bool DeviceConfig::setSessionControls(bool allowPause, bool allowControlLock) {
   return false;
 }
 
+bool DeviceConfig::setUpdatesWithoutPress(bool enabled) {
+  if (updatesWithoutPress() == enabled && !updatePolicyUnsaved_) return true;
+  const StoredUpdatePolicy previous = updatePolicy_;
+  createUpdatePolicyDefaults();
+  updatePolicy_.withoutPress = enabled ? 1 : 0;
+  updatePolicy_.checksum =
+      checksum(reinterpret_cast<const uint8_t*>(&updatePolicy_),
+               sizeof(updatePolicy_) - sizeof(updatePolicy_.checksum));
+  openSmartTimerStorage.put(kUpdatePolicyOffset, updatePolicy_);
+  if (commitStorage()) {
+    updatePolicyUnsaved_ = false;
+    return true;
+  }
+  // A failed save of "off" still turns the setting off for this boot. The
+  // off record stays staged, so the next successful save of any setting
+  // writes it, and this call is repeated until it is stored.
+  if (!enabled || updatePolicyUnsaved_) {
+    createUpdatePolicyDefaults();
+    updatePolicyUnsaved_ = true;
+  } else {
+    updatePolicy_ = previous;
+  }
+  openSmartTimerStorage.put(kUpdatePolicyOffset, updatePolicy_);
+  return false;
+}
+
 bool DeviceConfig::factoryReset() {
 #if defined(SMART_TIMER_HARDWARE_V2)
   BleAppRegistry resetting{};
@@ -442,6 +485,8 @@ bool DeviceConfig::factoryReset() {
       checksum(reinterpret_cast<const uint8_t*>(&controls_),
                sizeof(controls_) - sizeof(controls_.checksum));
   openSmartTimerStorage.put(kControlsOffset, controls_);
+  createUpdatePolicyDefaults();
+  openSmartTimerStorage.put(kUpdatePolicyOffset, updatePolicy_);
   data_.checksum = checksum(reinterpret_cast<const uint8_t*>(&data_),
                             sizeof(data_) - sizeof(data_.checksum));
   identity_.checksum =
@@ -465,6 +510,11 @@ bool DeviceConfig::factoryReset() {
     accessPoint_ = previousAp;
     controls_ = previousControls;
     openSmartTimerStorage.put(kControlsOffset, controls_);
+    // The reset was asked for: even if it failed, stop skipping the press,
+    // and leave the off record staged for the next successful save.
+    createUpdatePolicyDefaults();
+    openSmartTimerStorage.put(kUpdatePolicyOffset, updatePolicy_);
+    updatePolicyUnsaved_ = true;
     openSmartTimerStorage.put(0, data_);
     openSmartTimerStorage.put(kIdentityOffset, identity_);
     openSmartTimerStorage.put(kAccessPointOffset, accessPoint_);
@@ -474,6 +524,7 @@ bool DeviceConfig::factoryReset() {
 #endif
     return false;
   }
+  updatePolicyUnsaved_ = false;
 #if defined(SMART_TIMER_HARDWARE_V2)
   resetting.resetPending = 0;
   if (!saveBluetoothApps(resetting)) { storageHealthy_ = false; lastSaveFailed_ = true; return false; }
@@ -509,6 +560,14 @@ void DeviceConfig::createBluetoothDefaults() {
   bluetooth_.version = kBluetoothVersion;
 }
 #endif
+
+// A valid "off" record, ready to stage.
+void DeviceConfig::createUpdatePolicyDefaults() {
+  updatePolicy_ = StoredUpdatePolicy{kUpdatePolicyMagic, kUpdatePolicyVersion, 0, 0, 0};
+  updatePolicy_.checksum =
+      checksum(reinterpret_cast<const uint8_t*>(&updatePolicy_),
+               sizeof(updatePolicy_) - sizeof(updatePolicy_.checksum));
+}
 
 void DeviceConfig::createControlsDefaults() {
   controls_ = StoredControls{kControlsMagic, kControlsVersion, 1, 1, 0};

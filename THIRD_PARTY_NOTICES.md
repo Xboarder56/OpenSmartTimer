@@ -6,7 +6,8 @@ components retain their own licenses. The permission does not relicense them
 or waive the Arduino cores' source and relinking obligations.
 
 The RC2 review collected 156 upstream license/notice files in
-[third-party/notices](third-party/notices/). The
+[third-party/notices](third-party/notices/); two more cover the web page
+minifiers added in 1.1.0. The
 [inventory](third-party/inventory.json) records their origins and SHA-256 values,
 the pinned IDF submodules and all 30 locked relay runtime packages. Packaging
 verifies every notice hash. Preserve these files with distributed copies.
@@ -25,6 +26,7 @@ component executes on the timer.
 | IDF submodules | Eight commits in the inventory | cJSON, Mbed TLS, lwIP, protobuf-c, NimBLE and vendor radio notices |
 | Managed IDF components | mDNS 1.8.2, network_provisioning 1.0.2, esp_diagnostics 1.2.1 | Notices under `third-party/notices/` and hash-pinned source archives |
 | Compiler/runtime inputs | Pinned Xtensa and RISC-V toolchains from the two PlatformIO targets | GNU compiler/runtime notices, including the GCC Runtime Library Exception, under `third-party/notices/` |
+| Web page minifiers | rjsmin 1.3.0 and rcssmin 1.3.0, vendored unmodified in `scripts/build/vendor/`; build tools whose output is the embedded page, not linked code | [rjsmin](third-party/notices/rjsmin/LICENSE) and [rcssmin](third-party/notices/rcssmin/LICENSE) Apache 2.0 |
 
 The C3 Wi-Fi, Bluetooth-controller and PHY repositories contain vendor binary
 libraries with their [Wi-Fi](third-party/notices/esp32-wifi-lib/LICENSE),

@@ -1478,7 +1478,7 @@ let followingOwnDownload = false;
 let downloadFollowTimer = 0;
 
 function renderUpdateStatus(json) {
-  window.SmartTimerUpdates.allowance($('mgmtOtaState'), json, t);
+  window.SmartTimerUpdates.allowance($('mgmtOtaState'), json, t, true);
   // A download this app did not start, or one still running after a
   // reconnect: show its progress in the Firmware section and keep reading it.
   const download = json?.ota_download;
@@ -1625,7 +1625,7 @@ async function installFirmwareOverBluetooth(fileOverride = null, releaseMetadata
   await runManagement('Updating firmware', async () => {
     const status = await readManagement(MGMT_OPCODES.status);
     renderUpdateStatus(status);
-    if (!status.ota_armed) throw new Error('Briefly press Reset on the unlocked timer to allow updates, then try again.');
+    if (!status.ota_armed && !status.ota_without_press) throw new Error('Briefly press Reset on the unlocked timer to allow updates, then try again.');
     if (!fileOverride && status.ota_unverified_allowed && !allowUnverified) throw new Error('Unverified recovery mode is on. Confirm it with the checkbox, or wait for it to expire.');
     let { status: code, json } = await manageJson(MGMT_OPCODES.otaBegin, { image_size: image.length, image_crc32: crc32Hex(image), ...releaseMetadata });
     if (code !== 202) throw new Error(managementError(json, code));
@@ -1730,7 +1730,7 @@ function wireTimerSettings() {
       const current = await readManagement(MGMT_OPCODES.status);
       const capabilities = await readManagement(MGMT_OPCODES.capabilities);
       renderUpdateStatus(current);
-      return { updates: capabilities.updates, version: current.version, armed: current.ota_armed, state: current.state,
+      return { updates: capabilities.updates, version: current.version, armed: current.ota_armed || current.ota_without_press, state: current.state,
         // The timer can fetch the image over its own Wi-Fi instead.
         remote: capabilities.features?.ota_download === true && current.station_connected === true };
     },

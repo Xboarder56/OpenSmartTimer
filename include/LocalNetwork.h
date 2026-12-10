@@ -37,6 +37,10 @@ class LocalNetwork {
                             bool useDeviceName, bool keepExistingPassword,
                             bool clearStation = false);
   bool accessPointRunning() const { return accessPointRunning_; }
+  // Whether the running access point was started with a WPA2 password. This
+  // is the radio's state, not the saved setting, which changes before the
+  // restart that applies it.
+  bool accessPointStartedSecured() const { return accessPointRunning_ && accessPointStartedSecured_; }
   String stationAddress() const;
   String stationMacAddress() const { return WiFi.macAddress(); }
   String stationName() const;
@@ -132,6 +136,7 @@ class LocalNetwork {
   bool stationHandoffAcknowledged_ = false;
   bool mdnsStarted_ = false;
   bool accessPointRunning_ = false;
+  bool accessPointStartedSecured_ = false;
   enum class ScanState : uint8_t { Idle, Scanning, Ready, Failed };
   ScanState scanState_ = ScanState::Idle;
   uint32_t scanStartedAtMs_ = 0;

@@ -80,6 +80,7 @@ String WebApplication::statusJson(uint32_t nowMs, const String* action,
   json.boolean("ota_armed", otaArmed(nowMs));
   json.number("ota_armed_remaining_ms", otaArmedRemainingMs(nowMs));
   json.boolean("ota_unverified_allowed", otaUnverifiedAllowed(nowMs));
+  json.boolean("ota_without_press", otaWithoutPress());
 #if defined(SMART_TIMER_HARDWARE_V2)
   {
     const UpdateDownload::Progress download = UpdateDownload::progress();
@@ -731,7 +732,9 @@ void WebApplication::sendCapabilities() {
 #if defined(SMART_TIMER_HARDWARE_V2)
   body += ",\"bluetooth\":{\"protocol\":\"ost-ble/1\",\"mode\":\"bonded_authenticated_control\",\"inbound_connections\":1,\"controller_connections\":1,\"approved_app_limit\":3,\"status_notifications_ms\":15000,\"default_enabled\":false,\"persistent_enable\":true,\"control_volatile\":false,\"control_authentication\":\"bonded-hmac-sha256-112\",\"command_integrity\":\"hmac-sha256-64-counter\",\"capabilities_frame_bytes\":24,\"command_frame_bytes\":32,\"result_frame_bytes\":20,\"status_frame_bytes\":20,\"event_frame_bytes\":20,\"required_control_mtu\":35,\"event_history_entries\":16,\"system_information_frame_bytes\":44,\"system_information_uuid\":\"f00df299-464f-4921-9285-7749593b1144\",\"pairing_commit\":\"hmac-sha256-112\",\"path\":\"/api/v1/bluetooth\",\"enable_path\":\"/api/v1/bluetooth/enable\",\"disable_path\":\"/api/v1/bluetooth/disable\",\"pairing_start_path\":\"/api/v1/bluetooth/pairing/start\",\"pairing_cancel_path\":\"/api/v1/bluetooth/pairing/cancel\",\"pairing_revoke_path\":\"/api/v1/bluetooth/pairing/revoke\"}";
 #endif
-  body += ",\"ota\":{\"physical_arm_required\":true,\"firmware_only\":true";
+  body += ",\"ota\":{\"physical_arm_required\":";
+  body += otaWithoutPress() ? "false" : "true";
+  body += ",\"firmware_only\":true";
   body += ",\"unverified_override\":true,\"unverified_override_volatile\":true";
   body += ",\"unverified_override_uploads\":1}";
   body += ",\"updates\":{\"configured\":";

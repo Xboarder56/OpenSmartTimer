@@ -212,7 +212,8 @@ HTTP SSE slot. The [management extension](BLUETOOTH_MANAGEMENT.md) gives an
 authenticated app the same settings as the local HTTP API (Wi-Fi and AP setup,
 device name, restart, app approvals, Wi-Fi scan and firmware update), running the
 same firmware rules. Factory reset and physical pairing approval stay
-button-only, and firmware updates still require the physical Reset-button arm.
+button-only, and firmware updates still require the physical Reset-button arm
+unless the owner turned on **Update without pressing Reset** on the timer page.
 
 ## GATT characteristics
 

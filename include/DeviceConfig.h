@@ -52,6 +52,10 @@ class DeviceConfig {
   // True when a saved switch record could not be read back (or V2 storage
   // failed): both switches are then off until the owner saves them again.
   bool sessionControlsRecovered() const { return controlsRecovered_; }
+  // Owner setting: the timer page may install firmware without the physical
+  // Reset press. Off unless a valid record says on; a factory reset clears it.
+  bool updatesWithoutPress() const { return updatePolicy_.withoutPress == 1; }
+  bool setUpdatesWithoutPress(bool enabled);
   bool factoryReset();
 
  private:
@@ -110,6 +114,21 @@ class DeviceConfig {
     uint32_t checksum;
   };
 
+  // Firmware-update policy, past every other record on both models (V1 ends
+  // at 316, the V2 Bluetooth record at 348). A missing or damaged record
+  // means a Reset press is required, as in every earlier build.
+  static constexpr uint32_t kUpdatePolicyMagic = 0x53545550UL;
+  static constexpr uint16_t kUpdatePolicyVersion = 1;
+  static constexpr size_t kUpdatePolicyOffset = 448;
+
+  struct __attribute__((packed)) StoredUpdatePolicy {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t withoutPress;
+    uint8_t reserved;
+    uint32_t checksum;
+  };
+
 #if defined(SMART_TIMER_HARDWARE_V2)
   // V2 BLE settings are deliberately outside every V1 record. The ESP8266
   // never reads, writes, or reserves this offset, preserving its tested
@@ -137,6 +156,7 @@ class DeviceConfig {
   bool saveAccessPoint();
   void createControlsDefaults();
   bool saveControls();
+  void createUpdatePolicyDefaults();
   bool commitStorage();
 #if defined(SMART_TIMER_HARDWARE_V2)
   void createBluetoothDefaults();
@@ -152,6 +172,9 @@ class DeviceConfig {
   StoredAccessPoint accessPoint_{};
   StoredControls controls_{kControlsMagic, kControlsVersion, 1, 1, 0};
   bool controlsRecovered_ = false;
+  StoredUpdatePolicy updatePolicy_{kUpdatePolicyMagic, kUpdatePolicyVersion, 0, 0, 0};
+  // Off in memory but possibly still on in storage after a failed save.
+  bool updatePolicyUnsaved_ = false;
   void recoverControlsOff();
   bool lastSaveFailed_ = false;
 #if defined(SMART_TIMER_HARDWARE_V2)

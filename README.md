@@ -5,7 +5,7 @@ Independently written replacement firmware for the **MagBound Smart Timer V1 (Le
 > [!WARNING]
 > This unofficial experimental firmware controls a physical lock and can be used with human restraints. Failure to release can cause serious injury or death. Never rely on software, Wi-Fi, a timer, battery removal, or one emergency path as the only means of release. Power it from a battery only, never from a wall outlet, whenever it controls a lock. Never use it for self-restraint while alone. Read the [safety, warranty, and liability notice](SAFETY.md) before downloading, installing, distributing, or using it. The firmware is provided as is, without warranty of any kind; you install and use it entirely at your own risk.
 
-**Status:** `1.0.0`. Every published release, pre-releases included, is offered to every timer of that model when its owner checks for updates.
+**Status:** `1.1.0`. Every published release, pre-releases included, is offered to every timer of that model when its owner checks for updates.
 
 **Website:** [xboarder56.github.io/OpenSmartTimer](https://xboarder56.github.io/OpenSmartTimer/) has the Smart Timer Bluetooth app for the V2 and links to everything else. Firmware images are on the [releases page](https://github.com/Xboarder56/OpenSmartTimer/releases).
 
@@ -26,7 +26,7 @@ Whenever the timer controls a lock, power it from a battery (a 12 V battery pack
 - Wi-Fi and access-point modes, router provisioning, configurable open/WPA2 AP and recovery AP.
 - JSON REST API, live Server-Sent Events, current-boot history, diagnostics, mDNS and legacy-route compatibility.
 - V2 Bluetooth control with encrypted bonding, application authentication and physical pairing approval for up to three apps, with one connection at a time.
-- Physically armed firmware updates. Manual GitHub updates show release notes with Cancel/Install and verify signed metadata and the downloaded image.
+- Physically armed firmware updates (an owner can opt out with one Reset press). Manual GitHub updates show release notes with Cancel/Install and verify signed metadata and the downloaded image.
 - Experimental V2 remote sharing through time-limited links and a self-hosted relay, off by default.
 
 All control connections use the same timer rules. The electronic release command does not confirm mechanical release; see [Safety](SAFETY.md) and [Hardware](docs/HARDWARE.md).

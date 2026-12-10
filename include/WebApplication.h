@@ -23,6 +23,8 @@ class WebApplication {
   void armOta(uint32_t nowMs);
   bool otaArmed(uint32_t nowMs) const;
   bool otaUnverifiedAllowed(uint32_t nowMs) const;
+  // Owner setting: updates need no Reset press (saved; see otaPermitted).
+  bool otaWithoutPress() const;
   uint32_t otaArmedRemainingMs(uint32_t nowMs) const;
   bool otaInstallActive() const { return otaInstallActive_; }
   bool otaInstallSucceeded() const { return otaSucceeded_; }
@@ -152,6 +154,14 @@ class WebApplication {
   bool allowRequest(bool mutation, bool interlockOwner = false);
   void sendSessionControls();
   void routeSessionControlsSet();
+  void sendOtaSettings();
+  void routeOtaSettingsSet();
+  // An update may start: the physical Reset arm, or the owner's saved
+  // "without press" setting.
+  bool otaPermitted(uint32_t nowMs);
+  // Same rule for the second press (unrecognized firmware).
+  bool otaUnverifiedPermitted(uint32_t nowMs);
+  bool otaWaiverReachable();
   bool validateRequestFields();
   void sendRequestFieldError();
   bool otaQuietActive(uint32_t nowMs) const;

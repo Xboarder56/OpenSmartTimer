@@ -11,7 +11,9 @@ the same JSON body and the same HTTP-style status code, except for the compact
 terminal receipt when an app removes its own authority (below). The temporary Wi-Fi suspend/resume operations are Bluetooth-only so a local
 Wi-Fi page cannot accidentally shut down its own access path. The timer
 authority (`TimerController`), the physical Reset-button arm for firmware
-updates, and the "timer must be open" rule for configuration all apply unchanged.
+updates (or the owner's saved "Update without pressing Reset" setting, which
+only the local page can turn on), and the "timer must be open" rule for
+configuration all apply unchanged.
 
 Every approved, authenticated BLE app has administrative access to all
 pairings, not just its own. It can rename/revoke another approval, revoke all,
@@ -320,7 +322,7 @@ while an update is in progress.
 Wi-Fi network with Internet access: the app only starts it, and the timer
 downloads, verifies and installs the image itself (see
 [Download on the timer](API.md#download-on-the-timer-v2)). It needs the same
-open timer and Reset-button arm, which it uses up, and returns `202` with
+open timer and Reset-button arm (which it uses up) or the saved setting, and returns `202` with
 `{"started":true}`. Follow `ota_download` in status (`0x47`); the connection may
 stay open or close. Every rejection uses the HTTP route's status and code.
 Older firmware rejects the unknown opcode, so an app falls back to `0x70`–`0x73`.

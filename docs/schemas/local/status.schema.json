@@ -143,6 +143,10 @@
     "ota_unverified_allowed": {
       "type": "boolean"
     },
+    "ota_without_press": {
+      "type": "boolean",
+      "description": "The owner turned on updates without a Reset press, from the local page and approved Bluetooth apps (GET /api/v1/ota/settings)."
+    },
     "ota_download": {
       "type": "object",
       "description": "V2 only. Progress of an on-device update download (POST /api/v1/ota/download).",

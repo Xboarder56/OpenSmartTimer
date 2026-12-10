@@ -31,6 +31,9 @@
   let bluetoothCache = null;
   let bluetoothBusy = false;
   let sessionControlsBusy = false;
+  let otaPressBusy = false;
+  // The page may install: a Reset press, or the saved "without press" setting.
+  const otaReady = (current = status) => Boolean(current && (current.ota_armed || current.ota_without_press));
   let bluetoothPairPollHandle = 0;
   const relayMessages = {
     timer_active: 'Unlock the timer first. This relay change needs an open timer.',
@@ -595,7 +598,8 @@
     const unverifiedFirmwareAllowed = Boolean(next.ota_unverified_allowed);
     $('otaUnverifiedBanner').classList.toggle('hidden', !unverifiedFirmwareAllowed);
     $('otaUnverifiedScope').classList.toggle('hidden', !unverifiedFirmwareAllowed);
-    window.SmartTimerUpdates.allowance($('otaArmMessage'), next, t);
+    window.SmartTimerUpdates.allowance($('otaArmMessage'), next, t, true);
+    if (!otaPressBusy) $('otaWithoutPressToggle').checked = Boolean(next.ota_without_press);
     setText('otaButton', t(unverifiedFirmwareAllowed ? 'Install unverified firmware' : 'Install update'));
     if (awaitingWifiResult) {
       if (next.wifi_state === 'connecting') {
@@ -668,7 +672,8 @@
     $('diagnosticsRefresh').disabled = unavailable;
     $('eventsRefresh').disabled = unavailable;
     $('diagnosticsCopy').disabled = unavailable || !diagnosticsCache;
-    $('otaButton').disabled = unavailable || !timerOpen || !status.ota_armed || !$('firmwareFile').files.length;
+    $('otaButton').disabled = unavailable || !timerOpen || !otaReady() || !$('firmwareFile').files.length;
+    $('otaWithoutPressToggle').disabled = unavailable || otaPressBusy;
     $('confirmAccept').disabled = busy;
     document.querySelectorAll('[data-adjust]').forEach((button) => {
       button.disabled = unavailable || status.sealed;
@@ -1232,6 +1237,47 @@
   }
 
   $('sealButton').addEventListener('click', openSealDialog);
+
+  // Turning on needs the physical Reset press the timer just saw; the timer
+  // enforces that and uses the press up. Turning off never needs it.
+  async function saveOtaWithoutPress(enabled) {
+    otaPressBusy = true;
+    updateControls();
+    const message = (text, state = '') => { $('otaWithoutPressMessage').dataset.state = state; setText('otaWithoutPressMessage', t(text)); };
+    message('Saving…', 'busy');
+    try {
+      const saved = await mutate('/api/v1/ota/settings', { without_press: enabled });
+      $('otaWithoutPressToggle').checked = Boolean(saved.without_press);
+      message(saved.without_press ? 'Updates no longer need a Reset press.' : 'Updates need a Reset press again.', 'ok');
+    } catch (error) {
+      message(error.code === 'ota_not_armed' ? 'Briefly press Reset on the unlocked timer, then turn this on.'
+        : error.code === 'timer_active' ? 'Unlock the timer first.'
+        : error.code === 'storage_failed' && !enabled ? 'Turned off until the timer restarts, but it could not be saved. Try again.'
+        : 'Could not save the setting. Nothing was changed.', 'error');
+      try { $('otaWithoutPressToggle').checked = Boolean((await request('/api/v1/ota/settings')).without_press); } catch (_) { /* Next status update corrects it. */ }
+    } finally {
+      otaPressBusy = false;
+      updateControls();
+    }
+  }
+  $('otaWithoutPressToggle').addEventListener('change', (event) => {
+    const enabled = event.currentTarget.checked;
+    if (!enabled) { saveOtaWithoutPress(false); return; }
+    event.currentTarget.checked = false;
+    if (!status || !status.ota_armed) {
+      $('otaWithoutPressMessage').dataset.state = 'error';
+      setText('otaWithoutPressMessage', t('Briefly press Reset on the unlocked timer, then turn this on.'));
+      return;
+    }
+    openConfirm({
+      eyebrow: 'Firmware',
+      title: 'Update without pressing Reset?',
+      message: 'Anyone who can reach this timer on your network, and any paired Bluetooth app, could then install any firmware, including firmware that never opens the lock. No warning is shown for unrecognized firmware.',
+      safety: 'Updates still install only while the timer is unlocked. Turn this off here at any time; a factory reset also turns it off.',
+      accept: 'Turn on',
+      action: () => saveOtaWithoutPress(true),
+    });
+  });
   const saveSessionControls = async (event) => {
     if (sessionControlsBusy) return;
     const toggle = event.currentTarget;
@@ -1557,9 +1603,14 @@
     const days = Math.floor(totalMinutes / 1440);
     const hours = Math.floor((totalMinutes % 1440) / 60);
     const minutes = totalMinutes % 60;
-    return i18n && i18n.language === 'zh-Hans'
-      ? `${days ? `${days}天 ` : ''}${hours}小时 ${minutes}分钟`
-      : `${days ? `${days}d ` : ''}${hours}h ${minutes}m`;
+    // No template inside a template: the firmware's minifier keeps only
+    // unnested template text intact (scripts/build/web_minify.py).
+    if (i18n && i18n.language === 'zh-Hans') {
+      const dayPart = days ? `${days}天 ` : '';
+      return `${dayPart}${hours}小时 ${minutes}分钟`;
+    }
+    const dayPart = days ? `${days}d ` : '';
+    return `${dayPart}${hours}h ${minutes}m`;
   }
 
   function eventLabel(event) {
@@ -1600,7 +1651,8 @@
     if (event.via_share_link) label += ` · ${t('via share link')}`;
     if (event.bluetooth_app_id) {
       const app = (bluetoothCache?.approved_apps || []).find(app => app.app_id === event.bluetooth_app_id);
-      label += ` · ${app ? app.label : `App #${event.bluetooth_app_id}`}`;
+      const appLabel = app ? app.label : `App #${event.bluetooth_app_id}`;
+      label += ` · ${appLabel}`;
     }
     return label;
   }
@@ -1682,7 +1734,7 @@
     $('bluetoothAppsFull').classList.toggle('hidden', apps.length < 3);
     $('bluetoothNewAppName').classList.toggle('hidden', apps.length >= 3);
     setText('bluetoothAppCount', `${apps.length} / ${payload.approved_app_limit || 3}`);
-    const signature = JSON.stringify(apps.map(app => [app.app_id, app.label])) + t('Save name');
+    const signature = JSON.stringify(apps.map(app => [app.app_id, app.label])) + t('Save');
     const list = $('bluetoothAppList');
     if (signature !== bluetoothAppsSignature) {
       bluetoothAppsSignature = signature;
@@ -1700,10 +1752,11 @@
         actions.className = 'bluetooth-app-actions';
         const button = (label, action) => {
           const node = document.createElement('button');
-          node.type = 'button'; node.className = 'secondary'; node.textContent = t(label);
+          node.type = 'button'; node.className = label === 'Remove' ? 'secondary danger-action' : 'secondary';
+          node.textContent = t(label);
           node.addEventListener('click', action); actions.append(node);
         };
-        button('Save name', () => updateBluetoothApp('/api/v1/bluetooth/apps/label',
+        button('Save', () => updateBluetoothApp('/api/v1/bluetooth/apps/label',
           { app_id: app.app_id, label: input.value.trim() }, 'PUT'));
         button('Replace', () => openConfirm({
           eyebrow: 'Bluetooth', title: 'Replace this device pairing?',
@@ -2695,7 +2748,7 @@
   // without it, progress goes to the file section's line.
   async function installFirmware(file, releaseMetadata = {}, report = null) {
     if (releaseMetadata.release_signature && busy) throw new Error('Wait for the current device operation to finish.');
-    if (busy || !status || !status.ota_armed || !file) return;
+    if (busy || !otaReady() || !file) return;
     const show = (text, state = 'busy') => {
       if (report) { report(text, state); return; }
       $('otaMessage').dataset.state = state;
@@ -2743,7 +2796,7 @@
 
   $('otaForm').addEventListener('submit', (event) => {
     event.preventDefault();
-    if (busy || !status || !status.ota_armed) return;
+    if (busy || !otaReady()) return;
     const file = $('firmwareFile').files[0];
     if (!file) return;
     if (status.ota_unverified_allowed) {
@@ -2792,7 +2845,7 @@
     device: async () => {
       const [current, capabilities] = await Promise.all([request('/api/v1/status'), request('/api/v1/capabilities')]);
       render(current);
-      return { updates: capabilities.updates, version: current.version, armed: current.ota_armed, state: current.state };
+      return { updates: capabilities.updates, version: current.version, armed: otaReady(current), state: current.state };
     },
     install: installFirmware,
   });

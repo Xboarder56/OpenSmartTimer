@@ -543,6 +543,14 @@
             <button id="otaButton" class="secondary wide" type="submit" disabled>Install update</button>
             <p id="otaMessage" class="update-status" role="status"></p>
           </form>
+          <div class="update-block">
+            <label class="mode-switch" for="otaWithoutPressToggle">
+              <input id="otaWithoutPressToggle" type="checkbox" role="switch">
+              <span class="switch-track" aria-hidden="true"><span></span></span>
+              <span><strong>Update without pressing Reset</strong><small>Turning this on takes one Reset press. Stays on after restart.</small></span>
+            </label>
+            <p id="otaWithoutPressMessage" class="update-status" role="status"></p>
+          </div>
           <details class="bluetooth-advanced update-notes">
             <summary>About firmware updates</summary>
             <div class="firmware-scope"><strong>Firmware only</strong><span>The vendor filesystem is left untouched. Exact supported original firmware images can also be restored here.</span></div>
