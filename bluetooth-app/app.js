@@ -79,9 +79,12 @@ const EVENT_NAMES = [
   'ota_failed', 'restart_requested', 'device_renamed', 'identify_started',
   'access_point_configured', 'bluetooth_pairing_started',
   'bluetooth_pairing_completed', 'bluetooth_pairing_revoked', 'share_link_expired',
+  'ota_without_press_changed', 'max_duration_changed',
 ];
 
 const app = {
+  // The timer's maximum timer length, from capabilities, status or a save.
+  maxDurationMs: 86400000,
   device: null,
   server: null,
   service: null,
@@ -692,6 +695,12 @@ function onEventFrame(frame) {
     app.events.sort((left, right) => left.event_id - right.event_id);
     if (app.events.length > 16) app.events.splice(0, app.events.length - 16);
     renderRecentActivity();
+    // The newest change of the maximum timer length is the timer's current
+    // value; keep this app's copy in step so a save decides raise or lower on it.
+    if (event.event_type === 'max_duration_changed' &&
+        app.events.filter((candidate) => candidate.event_type === 'max_duration_changed').at(-1) === event) {
+      setMaxDuration(event.value_ms);
+    }
     log('info', `event ${event.event_id}: ${event.event_type}; state=${event.state}; session=${event.session_sequence}`);
     if (event.event_type === 'emergency_input_activated') {
       showToast('Emergency input activated', 'The timer is forced open while the input remains active.');
@@ -956,7 +965,11 @@ function renderRecentActivity() {
     const title = document.createElement('strong');
     const detail = document.createElement('small');
     const sequence = event.session_sequence ? t(' · session {session}', { session: event.session_sequence }) : '';
-    title.textContent = eventDisplayName(event.event_type);
+    title.textContent = event.event_type === 'ota_without_press_changed'
+      ? t(event.value_ms ? 'Update without pressing Reset turned on' : 'Update without pressing Reset turned off')
+      : event.event_type === 'max_duration_changed'
+        ? t('Maximum timer length set to {duration}', { duration: formatTime(event.value_ms) })
+        : eventDisplayName(event.event_type);
     detail.textContent = t('State: {state}', { state: t(event.state) }) + sequence;
     copy.append(title, detail);
     const when = document.createElement('time');
@@ -1307,7 +1320,7 @@ function renderManagementAvailability() {
     ? 'Bluetooth only turns off Wi-Fi and the access point while this Bluetooth connection is active. Networking is restored when Bluetooth disconnects. Saved network settings are kept.'
     : 'Bluetooth only turns off Wi-Fi and the access point until restart. Saved network settings are kept. To recover access, unplug the timer and reconnect power.'));
   for (const id of ['mgmtRefresh']) $(id).disabled = blocked;
-  for (const id of ['mgmtWifiScan', 'mgmtWifiJoin', 'mgmtWifiForget', 'mgmtApSave', 'mgmtRename', 'mgmtRestart',
+  for (const id of ['mgmtWifiScan', 'mgmtWifiJoin', 'mgmtWifiForget', 'mgmtApSave', 'mgmtRename', 'mgmtRestart', 'mgmtMaxSave', 'mgmtMaxHours', 'mgmtMaxMinutes',
     'mgmtPairStart', 'mgmtPairCancel', 'mgmtRevokeAll', 'mgmtBluetoothOff', 'mgmtFirmwareInstall']) {
     $(id).disabled = blocked || !open || (wifiOff && ['mgmtWifiScan', 'mgmtWifiJoin', 'mgmtWifiForget', 'mgmtApSave', 'mgmtBluetoothOff'].includes(id)) || (id === 'mgmtPairStart' && app.approvedDeviceCount >= 3) ||
       (id === 'mgmtFirmwareInstall' && !$('mgmtFirmwareFile').files?.length);
@@ -1478,7 +1491,7 @@ let followingOwnDownload = false;
 let downloadFollowTimer = 0;
 
 function renderUpdateStatus(json) {
-  window.SmartTimerUpdates.allowance($('mgmtOtaState'), json, t);
+  window.SmartTimerUpdates.allowance($('mgmtOtaState'), json, t, true);
   // A download this app did not start, or one still running after a
   // reconnect: show its progress in the Firmware section and keep reading it.
   const download = json?.ota_download;
@@ -1517,6 +1530,7 @@ async function refreshTimerSettings() {
     renderApps(await readManagement(MGMT_OPCODES.bluetooth));
     const status = await readManagement(MGMT_OPCODES.status);
     renderUpdateStatus(status);
+    setMaxDuration(status.max_duration_ms);
     const capabilities = await readManagement(MGMT_OPCODES.capabilities);
     // The feed check runs in the browser after the Bluetooth reads finish.
     void updateNotice?.status({ version: status.version, state: status.state, updates: capabilities.updates });
@@ -1585,6 +1599,48 @@ async function scanWifi() {
   });
 }
 
+// Lowering needs no press. Raising needs the Reset press the timer just saw;
+// the timer enforces that and uses the press up.
+async function saveMaxDuration() {
+  const report = (text, state) => { $('mgmtMaxMessage').dataset.state = state || ''; setText('mgmtMaxMessage', text); };
+  const hours = Number($('mgmtMaxHours').value);
+  const minutes = Number($('mgmtMaxMinutes').value);
+  const value = Math.round((hours * 60 + minutes) * 60000);
+  if (!Number.isFinite(value) || hours < 0 || minutes < 0 || value < 60000 || value > 86400000) {
+    report(t('Choose between 1 minute and 24 hours.'), 'error');
+    return;
+  }
+  // The timer refuses the save if its value is no longer the one decided on.
+  const expected = app.maxDurationMs;
+  const raising = value > expected;
+  if (raising) {
+    let armed = false;
+    try { armed = (await readManagement(MGMT_OPCODES.status)).ota_armed === true; } catch { /* treated as not armed */ }
+    if (!armed) { report(t('Briefly press Reset on the unlocked timer, then save.'), 'error'); return; }
+    const accepted = await confirmManagement('Raise the maximum timer length?',
+      'Every page, app and share link can then set the countdown up to the new maximum.',
+      'Raise', null, false,
+      { eyebrow: 'Safety', safety: 'This uses up the Reset press, so a firmware update needs another one. Lowering the maximum never needs a press.' });
+    if (!accepted) return;
+  }
+  await runManagement('Saving maximum timer length', async () => {
+    const { status, json } = await manageJson(MGMT_OPCODES.timerLimitsSet, { max_duration_ms: value, if_max_duration_ms: expected });
+    if (status === 200 && json) { setMaxDuration(json.max_duration_ms); return t('Maximum timer length saved'); }
+    const code = json?.code;
+    if (code === 'max_duration_changed' && json.max_duration_ms) {
+      setMaxDuration(json.max_duration_ms);
+    } else {
+      try { setMaxDuration((await readManagement(MGMT_OPCODES.status)).max_duration_ms); } catch { /* next refresh corrects it */ }
+    }
+    throw new Error(t(code === 'reset_press_required' ? 'Briefly press Reset on the unlocked timer, then save.'
+      : code === 'timer_active' ? 'Unlock the timer first.'
+      : code === 'max_duration_changed' ? 'The maximum changed on the timer. Check it and save again.'
+      : code === 'storage_failed' && !raising ? 'Lowered until the timer restarts, but it could not be saved. Try again.'
+      : status === 404 || code === 'unsupported_opcode' ? "This timer's firmware cannot change settings over Bluetooth. Update it from the timer's web page."
+      : 'Could not save the setting. Nothing was changed.'));
+  }, report);
+}
+
 function renameApproval(entry) {
   void applyChange('Renaming device', 'Rename approved device', 'Choose a name to recognize this device. This does not change its access.',
     MGMT_OPCODES.appLabel, { app_id: entry.app_id }, '', (json) => { renderApps(json); return t('Renamed.'); }, String(entry.label ?? ''));
@@ -1625,7 +1681,7 @@ async function installFirmwareOverBluetooth(fileOverride = null, releaseMetadata
   await runManagement('Updating firmware', async () => {
     const status = await readManagement(MGMT_OPCODES.status);
     renderUpdateStatus(status);
-    if (!status.ota_armed) throw new Error('Briefly press Reset on the unlocked timer to allow updates, then try again.');
+    if (!status.ota_armed && !status.ota_without_press) throw new Error('Briefly press Reset on the unlocked timer to allow updates, then try again.');
     if (!fileOverride && status.ota_unverified_allowed && !allowUnverified) throw new Error('Unverified recovery mode is on. Confirm it with the checkbox, or wait for it to expire.');
     let { status: code, json } = await manageJson(MGMT_OPCODES.otaBegin, { image_size: image.length, image_crc32: crc32Hex(image), ...releaseMetadata });
     if (code !== 202) throw new Error(managementError(json, code));
@@ -1730,7 +1786,7 @@ function wireTimerSettings() {
       const current = await readManagement(MGMT_OPCODES.status);
       const capabilities = await readManagement(MGMT_OPCODES.capabilities);
       renderUpdateStatus(current);
-      return { updates: capabilities.updates, version: current.version, armed: current.ota_armed, state: current.state,
+      return { updates: capabilities.updates, version: current.version, armed: current.ota_armed || current.ota_without_press, state: current.state,
         // The timer can fetch the image over its own Wi-Fi instead.
         remote: capabilities.features?.ota_download === true && current.station_connected === true };
     },
@@ -1793,6 +1849,7 @@ function wireTimerSettings() {
       'The timer restarts with the new name, so this Bluetooth connection closes.',
       MGMT_OPCODES.deviceNameSet, { name }, '', () => 'Name saved. The timer is restarting.');
   });
+  $('mgmtMaxSave').addEventListener('click', () => { void saveMaxDuration(); });
   $('mgmtRestart').addEventListener('click', () => {
     void applyChange('Restarting', 'Restart the timer?', 'The timer restarts and this Bluetooth connection closes.',
       MGMT_OPCODES.restart, {}, '', () => 'The timer is restarting.');
@@ -1965,6 +2022,7 @@ async function readPublicCharacteristics() {
       capabilities[23] !== 14) {
     throw new Error('This timer uses an incompatible Bluetooth schema. Update the timer firmware and this app together.');
   }
+  setMaxDuration(u32le(capabilities, 4));
   log('rx', `capabilities; operations=0x${capabilities[1].toString(16)} security=0x${capabilities[2].toString(16)} connection_limit=${capabilities[3]} maximum_duration_ms=${u32le(capabilities, 4)} command_bytes=${capabilities[16]} status_bytes=${capabilities[18]} event_bytes=${capabilities[20]} system_bytes=${capabilities[21]}`, capabilities);
 }
 
@@ -2488,11 +2546,11 @@ function friendlyResult(code) {
     stale_boot: 'The timer restarted. Disconnect and reconnect before retrying.',
     stale_session: 'The timer session changed before this command arrived. Status has been refreshed.',
     invalid_state: 'That action is not available in the current timer state.',
-    invalid_duration: 'Choose a duration between 1 second and 24 hours.',
+    invalid_duration: 'Choose a duration within the maximum timer length.',
     emergency_input_active: 'The emergency input is active, so a timer cannot start.',
     controls_locked: 'Software controls are locked until the timer expires.',
     control_disabled: 'This control is switched off in the timer’s settings.',
-    maximum_duration_reached: 'Maximum lock duration reached. The timer cannot exceed 24 hours.',
+    maximum_duration_reached: 'Maximum lock duration reached. The timer cannot exceed its maximum timer length.',
     unsupported_opcode: 'This firmware does not support that command.',
     operation_conflict: 'The request identifier conflicts with a recent command. Reconnect before retrying.',
     system_transition: 'The timer is restarting or updating and cannot accept this command.',
@@ -2522,10 +2580,38 @@ function fixedDurationSeconds() {
   return Number($('hours').value || 0) * 3600 + Number($('minutes').value || 0) * 60 + Number($('seconds').value || 0);
 }
 
-function setFixedDurationSeconds(seconds) {
+// Only a value the timer could report counts; anything else means the ceiling.
+function setMaxDuration(value) {
+  const ms = Number(value);
+  app.maxDurationMs = ms >= 60000 && ms <= 86400000 ? ms : 86400000;
+  const minutes = Math.floor(app.maxDurationMs / 60000);
+  setText('mgmtMaxDurationValue', limitText(app.maxDurationMs));
+  $('mgmtMaxHours').value = String(Math.floor(minutes / 60));
+  $('mgmtMaxMinutes').value = String(minutes % 60);
+  $('hours').max = String(Math.floor(app.maxDurationMs / 3600000));
+  $('randomMin').max = $('randomMax').max = String(minutes);
+  if (fixedDurationSeconds() * 1000 > app.maxDurationMs) setFixedDurationSeconds(app.maxDurationMs / 1000, false);
+  if (Number($('randomMax').value) > minutes) $('randomMax').value = String(minutes);
+  if (Number($('randomMin').value) > Number($('randomMax').value)) $('randomMin').value = $('randomMax').value;
+}
+
+function limitText(milliseconds) {
+  const minutes = Math.floor(milliseconds / 60000);
+  const hours = Math.floor(minutes / 60);
+  if (!hours) return t('{minutes} min', { minutes });
+  return minutes % 60 ? t('{hours} hr {minutes} min', { hours, minutes: minutes % 60 }) : t('{hours} hr', { hours });
+}
+
+function showDurationLimit() {
+  showFeedback('error', 'Maximum lock duration reached',
+    t('The lock duration cannot exceed {duration}.', { duration: limitText(app.maxDurationMs) }));
+}
+
+function setFixedDurationSeconds(seconds, warn = true) {
   const requested = Math.round(seconds);
-  if (requested > 86400) showFeedback('error', 'Maximum lock duration reached', 'The lock duration cannot exceed 24 hours.');
-  const total = Math.max(0, Math.min(86400, requested));
+  const limit = Math.floor(app.maxDurationMs / 1000);
+  if (requested > limit && warn) showDurationLimit();
+  const total = Math.max(0, Math.min(limit, requested));
   $('hours').value = String(Math.floor(total / 3600));
   $('minutes').value = String(Math.floor((total % 3600) / 60));
   $('seconds').value = String(total % 60);
@@ -2557,11 +2643,10 @@ function adjustFixedDuration(fieldId, steps) {
 function normalizeRandomDuration(fieldId) {
   const requestedMinimum = Number($('randomMin').value) || 1;
   const requestedMaximum = Number($('randomMax').value) || 1;
-  if (requestedMinimum > 1440 || requestedMaximum > 1440) {
-    showFeedback('error', 'Maximum lock duration reached', 'The lock duration cannot exceed 24 hours.');
-  }
-  let minimum = Math.max(1, Math.min(1440, requestedMinimum));
-  let maximum = Math.max(1, Math.min(1440, requestedMaximum));
+  const limit = Math.max(1, Math.floor(app.maxDurationMs / 60000));
+  if (requestedMinimum > limit || requestedMaximum > limit) showDurationLimit();
+  let minimum = Math.max(1, Math.min(limit, requestedMinimum));
+  let maximum = Math.max(1, Math.min(limit, requestedMaximum));
   if (minimum > maximum) {
     if (fieldId === 'randomMin') maximum = minimum;
     else minimum = maximum;
@@ -2571,10 +2656,14 @@ function normalizeRandomDuration(fieldId) {
 }
 
 function adjustRandomDuration(fieldId, steps) {
-  let minimum = Math.max(1, Math.min(1440, Number($('randomMin').value) || 1));
-  let maximum = Math.max(minimum, Math.min(1440, Number($('randomMax').value) || minimum));
+  const limit = Math.max(1, Math.floor(app.maxDurationMs / 60000));
+  let minimum = Math.max(1, Math.min(limit, Number($('randomMin').value) || 1));
+  let maximum = Math.max(minimum, Math.min(limit, Number($('randomMax').value) || minimum));
   if (fieldId === 'randomMin') minimum = Math.max(1, Math.min(maximum, minimum + steps));
-  else maximum = Math.max(minimum, Math.min(1440, maximum + steps));
+  else {
+    if (maximum + steps > limit) showDurationLimit();
+    maximum = Math.max(minimum, Math.min(limit, maximum + steps));
+  }
   $('randomMin').value = String(minimum);
   $('randomMax').value = String(maximum);
 }
@@ -2788,8 +2877,8 @@ function wireInterface() {
       dispatchCommand('start', { valueA: minimum, valueB: maximum });
     } else {
       const duration = fixedDurationSeconds() * 1000;
-      if (duration < 1000 || duration > 86400000) {
-        showFeedback('error', 'Invalid duration', 'Choose a duration between 1 second and 24 hours.', 0);
+      if (duration < 1000 || duration > app.maxDurationMs) {
+        showFeedback('error', 'Invalid duration', t('Choose a duration between 1 second and {duration}.', { duration: limitText(app.maxDurationMs) }), 0);
         return;
       }
       dispatchCommand('start', { valueA: duration, valueB: 0 });

@@ -634,7 +634,9 @@ void LocalNetwork::startAccessPoint() {
     WiFi.setAutoReconnect(false);
   }
   WiFi.mode(config_.hasWifi() ? WIFI_AP_STA : WIFI_AP);
-  const bool started = config_.accessPointSecured()
+  const bool secured = config_.accessPointSecured();
+  accessPointStartedSecured_ = false;
+  const bool started = secured
                            ? WiFi.softAP(accessPointName_.c_str(),
                                          config_.accessPointPassword(), 1,
                                          false,
@@ -658,6 +660,7 @@ void LocalNetwork::startAccessPoint() {
   dnsServer_.setErrorReplyCode(DNSReplyCode::NoError);
   dnsServer_.start(53, "*", WiFi.softAPIP());
   accessPointRunning_ = true;
+  accessPointStartedSecured_ = secured;
   startMdnsIfNeeded();
 }
 

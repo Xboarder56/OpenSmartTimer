@@ -4,6 +4,7 @@
 import ast
 import configparser
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -31,7 +32,46 @@ def main():
             path = ROOT / entry.strip().split(":", 1)[-1]
             assert path.is_file(), f"Missing PlatformIO hook: {path}"
     check_relay_boundary(ini)
+    check_header_reads()
     print(f"Repository tools: {len(python_files)} Python and {len(shell_files)} shell files valid; build hooks resolve")
+
+
+# Request headers are read through WebApplication::headerText(), which returns
+# a String copy:
+# - the ESP8266 core forgets a header by setting its length to zero without a
+#   terminator, so header(...).c_str() can return the previous request's text
+#   (a stale Host or reported client name);
+# - the ESP32 core returns headers by value, so a reference or pointer into
+#   one dangles once the statement ends.
+# A lint, not a control: it catches the plain forms of both mistakes.
+HEADER_READS = (
+    (re.compile(r"\.header\s*\([^()]*\)\s*(?:\.\s*(?:c_str|begin)\s*\(|\[)"),
+     "reads a request header's buffer"),
+    (re.compile(r"(?:String|auto)\s*&&?\s*\w+\s*=[^;]*?\bheader\s*\("),
+     "binds a reference to a request header"),
+    (re.compile(r"=\s*headerText\s*\([^()]*\)\s*\.\s*(?:c_str|begin)\s*\(\s*\)\s*;"),
+     "keeps a pointer into a headerText() copy past its statement"),
+    (re.compile(r"\bhostHeader\s*\("), "uses hostHeader(), which ESP8266 never resets"),
+)
+# Comments are blanked (string literals such as "http://" are kept).
+CODE_TOKENS = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
+
+
+def blank_comments(text):
+    return CODE_TOKENS.sub(lambda match: match.group() if match.group().startswith('"')
+                           else re.sub(r"[^\n]", " ", match.group()), text)
+
+
+def check_header_reads():
+    for path in sorted([*(ROOT / "src").rglob("*"), *(ROOT / "include").rglob("*")]):
+        if not path.is_file() or path.suffix not in {".cpp", ".h"}:
+            continue
+        code = blank_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for pattern, problem in HEADER_READS:
+            match = pattern.search(code)
+            assert not match, (
+                f"{path.relative_to(ROOT)}:{code.count(chr(10), 0, match.start()) + 1} {problem}; "
+                "read it through headerText() and use its c_str() within the same expression")
 
 
 # The experimental relay is V2-only. Keep V1 and V2 one codebase: relay code

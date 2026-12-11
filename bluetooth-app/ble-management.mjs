@@ -25,7 +25,7 @@ export const MGMT_OPCODES = Object.freeze({
   wifiConfigure: 0x50, wifiForget: 0x51, accessPointSet: 0x52, deviceNameSet: 0x53,
   restart: 0x54, appLabel: 0x55, appRevoke: 0x56, pairingStart: 0x57,
   pairingCancel: 0x58, pairingRevoke: 0x59, bluetoothOff: 0x5a,
-  wifiSuspend: 0x5b, wifiResume: 0x5c,
+  wifiSuspend: 0x5b, wifiResume: 0x5c, timerLimitsSet: 0x5d,
   wifiScanStart: 0x60, wifiScanResults: 0x61,
   otaBegin: 0x70, otaChunk: 0x71, otaFinish: 0x72, otaAbort: 0x73,
   otaDownload: 0x74,

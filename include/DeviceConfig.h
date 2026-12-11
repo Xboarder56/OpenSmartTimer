@@ -52,6 +52,22 @@ class DeviceConfig {
   // True when a saved switch record could not be read back (or V2 storage
   // failed): both switches are then off until the owner saves them again.
   bool sessionControlsRecovered() const { return controlsRecovered_; }
+  // Owner setting: the timer page may install firmware without the physical
+  // Reset press. Off unless a valid record says on; a factory reset clears it.
+  bool updatesWithoutPress() const { return updatePolicy_.withoutPress == 1; }
+  bool setUpdatesWithoutPress(bool enabled);
+  // Owner's maximum timer length, 1 minute to the 24 h hardware ceiling.
+  // Never saved means 24 h, as in every earlier build; a factory reset
+  // restores 24 h. A saved record that no longer reads back (or V2 storage
+  // failure) means the 1-minute floor until the owner saves a value.
+  uint32_t maxDurationMs() const { return maxDuration_.maxMs; }
+  // True while the 1-minute floor stands in for a record that could not be
+  // read; cleared by the next successful save or factory reset.
+  bool maxDurationRecovered() const { return maxDurationRecovered_; }
+  // A lower value that cannot be saved still applies until restart and stays
+  // staged for the next successful save; a higher one that cannot be saved
+  // is not applied. Callers check the range and the physical press.
+  bool setMaxDurationMs(uint32_t maxMs);
   bool factoryReset();
 
  private:
@@ -110,6 +126,37 @@ class DeviceConfig {
     uint32_t checksum;
   };
 
+  // Firmware-update policy, past every other record on both models (V1 ends
+  // at 316, the V2 Bluetooth record at 348). A missing or damaged record
+  // means a Reset press is required, as in every earlier build.
+  static constexpr uint32_t kUpdatePolicyMagic = 0x53545550UL;
+  static constexpr uint16_t kUpdatePolicyVersion = 1;
+  static constexpr size_t kUpdatePolicyOffset = 448;
+
+  struct __attribute__((packed)) StoredUpdatePolicy {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t withoutPress;
+    uint8_t reserved;
+    uint32_t checksum;
+  };
+
+  // Owner maximum timer length, after the update policy (ends at 460) on
+  // both models.
+  static constexpr uint32_t kMaxDurationMagic = 0x5354584DUL;
+  static constexpr uint16_t kMaxDurationVersion = 1;
+  static constexpr size_t kMaxDurationOffset = 464;
+  static constexpr uint32_t kMaxDurationFloorMs = 60000UL;
+  static constexpr uint32_t kMaxDurationCeilingMs = 24UL * 60UL * 60UL * 1000UL;
+
+  struct __attribute__((packed)) StoredMaxDuration {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t reserved;
+    uint32_t maxMs;
+    uint32_t checksum;
+  };
+
 #if defined(SMART_TIMER_HARDWARE_V2)
   // V2 BLE settings are deliberately outside every V1 record. The ESP8266
   // never reads, writes, or reserves this offset, preserving its tested
@@ -137,6 +184,9 @@ class DeviceConfig {
   bool saveAccessPoint();
   void createControlsDefaults();
   bool saveControls();
+  void createUpdatePolicyDefaults();
+  void createMaxDurationRecord(uint32_t maxMs);
+  void stageMaxDurationRecord();
   bool commitStorage();
 #if defined(SMART_TIMER_HARDWARE_V2)
   void createBluetoothDefaults();
@@ -152,6 +202,15 @@ class DeviceConfig {
   StoredAccessPoint accessPoint_{};
   StoredControls controls_{kControlsMagic, kControlsVersion, 1, 1, 0};
   bool controlsRecovered_ = false;
+  StoredUpdatePolicy updatePolicy_{kUpdatePolicyMagic, kUpdatePolicyVersion, 0, 0, 0};
+  // Off in memory but possibly still on in storage after a failed save.
+  bool updatePolicyUnsaved_ = false;
+  StoredMaxDuration maxDuration_{kMaxDurationMagic, kMaxDurationVersion, 0,
+                                 kMaxDurationCeilingMs, 0};
+  // Lower in memory than in storage after a failed save of a lower value.
+  bool maxDurationUnsaved_ = false;
+  bool maxDurationRecovered_ = false;
+  void recoverMaxDurationFloor();
   void recoverControlsOff();
   bool lastSaveFailed_ = false;
 #if defined(SMART_TIMER_HARDWARE_V2)

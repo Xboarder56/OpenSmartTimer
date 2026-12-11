@@ -15,7 +15,10 @@ uses, so the radio can run beside the relay's TLS connection.
 
 It retains:
 
-- IPv4 and IPv6;
+- IPv4 networking. IPv6 was removed in profile 5.5.0+opensmarttimer.9: no
+  page, app or relay path uses it, and dropping it freed about 31 KB of flash
+  and 2 KB of static RAM. A relay server reachable only over IPv6 is not
+  supported;
 - Wi-Fi station and access-point operation;
 - HTTPS client support and the certificate bundle for a possible future
   signed release downloader;

@@ -181,6 +181,8 @@ ORDER = [
     ('saved switches applied at boot', r'void setup\(\)',
      'timerController.setControlPolicy(deviceConfig.pauseAllowed(), '
      'deviceConfig.controlLockAllowed());'),
+    ('saved maximum timer length applied at boot', r'void setup\(\)',
+     'timerController.setMaximumDurationMs(deviceConfig.maxDurationMs());'),
     ('loop order: inputs, then tick', r'void loop\(\)',
      'handlePhysicalInputs(nowMs); ResetTrace::mark(ResetTrace::kTimer); '
      'timerController.tick(nowMs);'),

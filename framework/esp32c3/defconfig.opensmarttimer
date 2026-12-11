@@ -1,12 +1,12 @@
 # OpenSmartTimer ESP32-C3 release framework profile.
-# Preserve dual-stack networking and an HTTPS client suitable for future
-# signed GitHub release downloads. Bluetooth is a single-connection
+# IPv4-only networking and an HTTPS client suitable for future signed GitHub
+# release downloads. Bluetooth is a single-connection
 # peripheral only, sized so it can run beside the relay's TLS connection.
 
-# Keep IPv6.
-CONFIG_LWIP_IPV6=y
-CONFIG_LWIP_IPV6_AUTOCONFIG=y
-CONFIG_LWIP_IPV6_DHCP6=y
+# IPv4 only. The timer page, Bluetooth app setup and relay all reach the timer
+# by IPv4 address or mDNS name; nothing in the application opens or advertises
+# an IPv6 socket. Removing IPv6 frees lwIP code and its per-interface state.
+CONFIG_LWIP_IPV6=n
 
 # No serial/cellular PPP or IPv4 routing/NAT service.
 CONFIG_LWIP_PPP_SUPPORT=n

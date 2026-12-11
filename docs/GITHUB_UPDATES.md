@@ -26,7 +26,8 @@ update** and says it may be less tested than a stable release.
 Cancel downloads no image. Install rechecks the timer before downloading and
 uses local HTTP or authenticated Bluetooth OTA with device-side signature
 verification. Installation needs
-an open timer and its five-minute physical Reset-button arm. Keep the browser
+an open timer and its five-minute physical Reset-button arm, unless the owner
+turned on **Update without pressing Reset**. Keep the browser
 open and the timer powered during upload. The browser needs Internet access,
 including in AP or Bluetooth-only mode. The local `.bin` uploader remains.
 
@@ -142,7 +143,8 @@ validated model-specific filename.
 The timer verifies the signature before `Update.begin()` and streaming SHA-256
 before writing the held-back final chunk and committing. HTTP preparation
 binds the next upload to the signed hash during its preparation window. Size,
-CRC32, chip header, product marker, physical arm, open timer, scan, relay
+CRC32, chip header, product marker, physical arm (or the owner's saved
+waiver), open timer, scan, relay
 maintenance and competing-upload guards remain. The unverified recovery
 override does not bypass a supplied signature or hash.
 

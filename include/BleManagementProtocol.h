@@ -53,6 +53,7 @@ enum class Opcode : uint8_t {
   BluetoothOff = 0x5a,
   WifiSuspend = 0x5b,
   WifiResume = 0x5c,
+  TimerLimitsSet = 0x5d,
   WifiScanStart = 0x60,
   WifiScanResults = 0x61,
   OtaBegin = 0x70,
@@ -64,7 +65,7 @@ enum class Opcode : uint8_t {
 
 inline bool knownOpcode(uint8_t value) {
   return value == 0x3f || (value >= 0x40 && value <= 0x47) ||
-         (value >= 0x50 && value <= 0x5c) || value == 0x60 || value == 0x61 ||
+         (value >= 0x50 && value <= 0x5d) || value == 0x60 || value == 0x61 ||
          (value >= 0x70 && value <= 0x74);
 }
 

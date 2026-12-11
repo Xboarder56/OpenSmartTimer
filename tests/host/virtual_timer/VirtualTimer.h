@@ -50,6 +50,8 @@ namespace sim {
 struct OwnerSettings {
   bool allowPause = true;
   bool allowControlLock = true;
+  // DeviceConfig's maximum timer length (24 h when never saved).
+  uint32_t maxDurationMs = 24UL * 60UL * 60UL * 1000UL;
 };
 
 enum class ResetKind : uint8_t { Warm, PowerLoss, Watchdog };

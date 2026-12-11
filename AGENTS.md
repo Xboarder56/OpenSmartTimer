@@ -70,9 +70,10 @@ behavior in `src/relay/`. V1 has no Bluetooth and no relay.
 
 **Flash space is tight on V2.** A release image must leave 30 KiB of its OTA
 slot free (`scripts/release/verify_release.py`), and V2 currently has under
-70 KB free. `web/` is compressed into both images, so UI text and CSS cost
-flash. Check the size line from `verify_release.py` after firmware or web
-changes.
+85 KB free. `web/` is minified and compressed into both images, so UI text and
+CSS cost flash. Do not nest a template literal inside another's `${...}`: the
+build refuses it (`scripts/build/web_minify.py`). Check the size line from
+`verify_release.py` after firmware or web changes.
 
 **RAM is shared between Bluetooth and the relay on V2.** The relay's TLS
 connection needs 40 KB of free heap and a 20 KB block, and Bluetooth holds about

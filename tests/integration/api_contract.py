@@ -39,6 +39,8 @@ RESPONSES = {
     ("POST", "/wifi/scan"): "wifi-scan-response",
     ("GET", "/timer/controls"): "timer-controls",
     ("POST", "/timer/controls"): "timer-controls",
+    ("GET", "/timer/limits"): "timer-limits",
+    ("POST", "/timer/limits"): "timer-limits",
     ("GET", "/wifi/ap"): "wifi-ap",
     ("PUT", "/wifi/ap"): "wifi-ap-update-response",
     ("POST", "/wifi/configure"): "wifi-configure-response",
@@ -49,6 +51,8 @@ RESPONSES = {
     ("POST", "/system/identify"): "system-identify-response",
     ("POST", "/system/restart"): "system-restart-response",
     ("POST", "/ota/prepare"): "ota-prepare-response",
+    ("GET", "/ota/settings"): "ota-settings",
+    ("POST", "/ota/settings"): "ota-settings",
     ("POST", "/ota/download"): "ota-download-response",
 }
 for action in ("start", "stop", "release", "pause", "resume", "adjust", "seal", "lock-controls"):
@@ -64,11 +68,13 @@ for method, suffix in (
 REQUESTS = {
     ("POST", "/timer/start"): "timer-start-request",
     ("POST", "/timer/controls"): "timer-controls-request",
+    ("POST", "/timer/limits"): "timer-limits-request",
     ("POST", "/timer/adjust"): "timer-adjust-request",
     ("PUT", "/wifi/ap"): "wifi-ap-update-request",
     ("POST", "/wifi/configure"): "wifi-configure-request",
     ("PUT", "/device/name"): "device-name-update-request",
     ("POST", "/ota/prepare"): "ota-prepare-request",
+    ("POST", "/ota/settings"): "ota-settings-request",
     ("POST", "/ota/download"): "ota-download-request",
 }
 

@@ -23,6 +23,8 @@ class WebApplication {
   void armOta(uint32_t nowMs);
   bool otaArmed(uint32_t nowMs) const;
   bool otaUnverifiedAllowed(uint32_t nowMs) const;
+  // Owner setting: updates need no Reset press (saved; see otaPermitted).
+  bool otaWithoutPress() const;
   uint32_t otaArmedRemainingMs(uint32_t nowMs) const;
   bool otaInstallActive() const { return otaInstallActive_; }
   bool otaInstallSucceeded() const { return otaSucceeded_; }
@@ -56,7 +58,7 @@ class WebApplication {
     Capabilities, WifiConfigure, WifiForget, AccessPointSet, DeviceNameSet,
     Restart, AppLabel, AppRevoke, PairingStart, PairingCancel, PairingRevoke,
     WifiSuspend, WifiResume, WifiScanStart, WifiScanResults, OtaBegin, OtaFinish, OtaAbort,
-    OtaDownload,
+    OtaDownload, TimerLimitsSet,
   };
   ManagementReply manage(ManagementRoute route, const char* body,
                          size_t bodyLength, const char* secret,
@@ -152,6 +154,17 @@ class WebApplication {
   bool allowRequest(bool mutation, bool interlockOwner = false);
   void sendSessionControls();
   void routeSessionControlsSet();
+  void sendOtaSettings();
+  void routeOtaSettingsSet();
+  void sendTimerLimits();
+  void sendTimerLimitsConflict();
+  void routeTimerLimitsSet();
+  // An update may start: the physical Reset arm, or the owner's saved
+  // "without press" setting.
+  bool otaPermitted(uint32_t nowMs);
+  // Same rule for the second press (unrecognized firmware).
+  bool otaUnverifiedPermitted(uint32_t nowMs);
+  bool otaWaiverReachable();
   bool validateRequestFields();
   void sendRequestFieldError();
   bool otaQuietActive(uint32_t nowMs) const;
@@ -159,6 +172,7 @@ class WebApplication {
   bool parseReleaseMetadata(uint32_t size, uint32_t checksum,
                             ReleaseUpdate::Descriptor& descriptor, bool& signedRelease) const;
   bool sameOrigin() const;
+  String headerText(const char* name) const;
   bool requestFromAccessPoint();
   bool streamFromAccessPoint(WiFiClient& client);
   String requestValue(const String& name) const;

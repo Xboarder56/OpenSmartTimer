@@ -43,7 +43,8 @@ String WebApplication::statusJson(uint32_t nowMs, const String* action,
   json.boolean("pause_allowed", status.pauseAllowed);
   json.boolean("control_lock_allowed", status.sealAllowed);
   json.boolean("emergency_input_active", status.emergencyInputActive);
-  json.number("max_duration_ms", Hardware::kMaximumDurationMs);
+  // The owner's maximum timer length (24 h unless lowered).
+  json.number("max_duration_ms", timer_.maximumDurationMs());
   json.text("api_version", "v1");
   json.text("version", SMART_TIMER_VERSION);
   json.text("device_id", Platform::deviceId().c_str());
@@ -80,6 +81,7 @@ String WebApplication::statusJson(uint32_t nowMs, const String* action,
   json.boolean("ota_armed", otaArmed(nowMs));
   json.number("ota_armed_remaining_ms", otaArmedRemainingMs(nowMs));
   json.boolean("ota_unverified_allowed", otaUnverifiedAllowed(nowMs));
+  json.boolean("ota_without_press", otaWithoutPress());
 #if defined(SMART_TIMER_HARDWARE_V2)
   {
     const UpdateDownload::Progress download = UpdateDownload::progress();
@@ -625,7 +627,15 @@ void WebApplication::sendEvents() {
                          oldest != 0 && after < oldest &&
                          oldest - after > 1;
   String body;
-  body.reserve(2800);
+  // Measured for 16 events with a 16-character reported name on each: about
+  // 3.9 KB on V2 and 3.2 KB on V1. A name that needs escaping adds up to 16
+  // more bytes per event. Reserve the worst case once, so the body is not
+  // regrown piece by piece on a fragmented heap.
+#if defined(SMART_TIMER_HARDWARE_V2)
+  body.reserve(4200);
+#else
+  body.reserve(3500);
+#endif
   body = "{\"boot_id\":\"" + currentBootId + "\"";
   body += ",\"oldest_event_id\":" + String(oldest);
   body += ",\"latest_event_id\":" + String(latest);
@@ -657,6 +667,10 @@ void WebApplication::sendEvents() {
     body += ",\"bluetooth_app_id\":" + String(event.bluetoothAppId);
     body += ",\"via_share_link\":" + String(event.viaShareLink ? "true" : "false");
 #endif
+    const char* client = timer_.eventClient(event);
+    if (client[0] != '\0') {
+      body += ",\"client\":\"" + jsonEscape(String(client)) + "\"";
+    }
     if (event.type == TimerEventType::WifiDisconnected) {
       body += ",\"wifi_disconnect_reason\":" + String(event.valueMs);
       body += ",\"wifi_disconnect_reason_name\":\"";
@@ -674,7 +688,7 @@ void WebApplication::sendCapabilities() {
   String body;
   body.reserve(1250);
   body = "{\"api_version\":\"v1\",\"max_duration_ms\":";
-  body += String(Hardware::kMaximumDurationMs);
+  body += String(timer_.maximumDurationMs());
   body += ",\"hardware_model\":\"";
   body += Platform::hardwareModel();
   body += "\",\"chip_family\":\"";
@@ -693,7 +707,7 @@ void WebApplication::sendCapabilities() {
   body += ",\"session_id\":true,\"session_precondition\":true";
   body += ",\"boot_precondition\":true,\"wifi_disconnect_diagnostics\":true";
   body += ",\"release_alias\":true,\"event_cursor\":true";
-  body += ",\"mdns_discovery\":true";
+  body += ",\"mdns_discovery\":true,\"max_duration_setting\":true";
 #if defined(SMART_TIMER_RELAY)
   body += ",\"relay\":true,\"relay_experimental\":true";
 #endif
@@ -731,7 +745,9 @@ void WebApplication::sendCapabilities() {
 #if defined(SMART_TIMER_HARDWARE_V2)
   body += ",\"bluetooth\":{\"protocol\":\"ost-ble/1\",\"mode\":\"bonded_authenticated_control\",\"inbound_connections\":1,\"controller_connections\":1,\"approved_app_limit\":3,\"status_notifications_ms\":15000,\"default_enabled\":false,\"persistent_enable\":true,\"control_volatile\":false,\"control_authentication\":\"bonded-hmac-sha256-112\",\"command_integrity\":\"hmac-sha256-64-counter\",\"capabilities_frame_bytes\":24,\"command_frame_bytes\":32,\"result_frame_bytes\":20,\"status_frame_bytes\":20,\"event_frame_bytes\":20,\"required_control_mtu\":35,\"event_history_entries\":16,\"system_information_frame_bytes\":44,\"system_information_uuid\":\"f00df299-464f-4921-9285-7749593b1144\",\"pairing_commit\":\"hmac-sha256-112\",\"path\":\"/api/v1/bluetooth\",\"enable_path\":\"/api/v1/bluetooth/enable\",\"disable_path\":\"/api/v1/bluetooth/disable\",\"pairing_start_path\":\"/api/v1/bluetooth/pairing/start\",\"pairing_cancel_path\":\"/api/v1/bluetooth/pairing/cancel\",\"pairing_revoke_path\":\"/api/v1/bluetooth/pairing/revoke\"}";
 #endif
-  body += ",\"ota\":{\"physical_arm_required\":true,\"firmware_only\":true";
+  body += ",\"ota\":{\"physical_arm_required\":";
+  body += otaWithoutPress() ? "false" : "true";
+  body += ",\"firmware_only\":true";
   body += ",\"unverified_override\":true,\"unverified_override_volatile\":true";
   body += ",\"unverified_override_uploads\":1}";
   body += ",\"updates\":{\"configured\":";

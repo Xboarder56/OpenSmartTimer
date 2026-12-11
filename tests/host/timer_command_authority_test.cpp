@@ -459,6 +459,61 @@ int main() {
     }
   }
 
+  {
+    // The owner's maximum timer length (one hour here): starts past it are
+    // invalid, fixed or random; lengthening past it is refused; shortening
+    // and release never are.
+    TimerController limitedTimer;
+    limitedTimer.begin();
+    TimerCommandAuthority limited(limitedTimer);
+    limited.begin(kBootId);
+    constexpr int32_t kHour = 3600000;
+    limitedTimer.setMaximumDurationMs(kHour);
+    assert(limitedTimer.maximumDurationMs() == static_cast<uint32_t>(kHour));
+    expect(limited.execute(command(TimerCommandOp::Start, kHour + 1), 1000),
+           TimerCommandResult::InvalidDuration);
+    expect(limited.execute(command(TimerCommandOp::Start, 60000, kHour + 1), 1000),
+           TimerCommandResult::InvalidDuration);
+    assert(limitedTimer.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+    TimerCommand random = command(TimerCommandOp::Start, kHour - 1000, kHour);
+    random.randomValue = 0xFFFFFFFFu;
+    expect(limited.execute(random, 1000), TimerCommandResult::Applied, true);
+    assert(limitedTimer.snapshot(1000).remainingMs <= static_cast<uint32_t>(kHour));
+    expect(limited.execute(command(TimerCommandOp::Release), 2000),
+           TimerCommandResult::Applied, true);
+    expect(limited.execute(command(TimerCommandOp::Start, kHour), 3000),
+           TimerCommandResult::Applied, true);
+    expect(limited.execute(command(TimerCommandOp::Adjust, 1), 3000),
+           TimerCommandResult::MaximumDurationReached);
+    expect(limited.execute(command(TimerCommandOp::Adjust, -600000), 3000),
+           TimerCommandResult::Applied, true);
+    expect(limited.execute(command(TimerCommandOp::Adjust, 600000), 3000),
+           TimerCommandResult::Applied, true);
+    expect(limited.execute(command(TimerCommandOp::Adjust, 1), 3000),
+           TimerCommandResult::MaximumDurationReached);
+    // Paused: the same rule.
+    expect(limited.execute(command(TimerCommandOp::Pause), 4000),
+           TimerCommandResult::Applied, true);
+    expect(limited.execute(command(TimerCommandOp::Adjust, 2000), 4000),
+           TimerCommandResult::MaximumDurationReached);
+    expect(limited.execute(command(TimerCommandOp::Adjust, -kHour), 5000),
+           TimerCommandResult::Applied, true);
+    assert(limitedTimer.isOpen() && pinValues[Hardware::kLockPinA] == LOW);
+    // Values outside [1 minute, 24 h] are clamped, never zero or past the ceiling.
+    limitedTimer.setMaximumDurationMs(0);
+    assert(limitedTimer.maximumDurationMs() == 60000);
+    limitedTimer.setMaximumDurationMs(0xFFFFFFFFu);
+    assert(limitedTimer.maximumDurationMs() == Hardware::kMaximumDurationMs);
+    expect(limited.execute(command(TimerCommandOp::Start,
+                                   static_cast<int32_t>(Hardware::kMaximumDurationMs)), 6000),
+           TimerCommandResult::Applied, true);
+    // The ceiling still bounds adjustments whatever the owner's setting.
+    expect(limited.execute(command(TimerCommandOp::Adjust, 1), 6000),
+           TimerCommandResult::MaximumDurationReached);
+    expect(limited.execute(command(TimerCommandOp::Release), 7000),
+           TimerCommandResult::Applied, true);
+  }
+
   std::cout << "Timer command authority rule-order and ledger tests passed\n";
   return 0;
 }

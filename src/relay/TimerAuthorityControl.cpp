@@ -43,7 +43,8 @@ void TimerAuthorityControl::snapshot(StatusSnapshot* out) {
         : StatusSnapshot::State::Open;
     out->remaining_ms = timer.remainingMs;
     out->session_duration_ms = timer.sessionDurationMs;
-    out->max_duration_ms = Hardware::kMaximumDurationMs;
+    // The owner's maximum timer length; the relay can read it, never set it.
+    out->max_duration_ms = timer_.maximumDurationMs();
     out->uptime_ms = now;
     // Timer-event revision; advances on every timer state change. Network-only
     // changes that bump the REST state_revision are not relay status.

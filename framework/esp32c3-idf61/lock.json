@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "profile": "ost-esp32c3-v2",
+  "builder_repository": "https://github.com/espressif/esp32-arduino-lib-builder.git",
+  "builder_commit": "ff697f87b1d25acb8bbb906788e22d25f52a7c0c",
+  "arduino_repository": "https://github.com/espressif/arduino-esp32.git",
+  "arduino_commit": "bc8ab15634eb0402d39e1e259a5a4a29be3e6e1c",
+  "esp_idf_repository": "https://github.com/espressif/esp-idf.git",
+  "esp_idf_commit": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+  "tinyusb_repository": "https://github.com/hathach/tinyusb.git",
+  "tinyusb_commit": "a3220c47ede155fd49358f359f35d3c72ffa3a80",
+  "builder_image": "espressif/esp32-arduino-lib-builder@sha256:419977029c104bff57394b3ebf48ab77c600efe0781d3bf2dbdf8688408bd153",
+  "source_date_epoch": 1753085401,
+  "package_version": "6.1.1+opensmarttimer.1",
+  "sdkconfig_sha256": "PENDING",
+  "dependencies_lock_sha256": "PENDING",
+  "archive_sha256": "PENDING"
+}

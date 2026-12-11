@@ -90,7 +90,7 @@ Common status codes:
 | `200` | Request completed |
 | `202` | Accepted; network transition or restart follows |
 | `400` | Invalid or missing input |
-| `403` | Origin or host rejected, or OTA not physically armed |
+| `403` | Origin or host rejected, or OTA not physically armed (and [updates without the Reset press](#updates-without-the-reset-press) off or not allowed for this request) |
 | `404` | Unknown API route |
 | `409` | Valid request not allowed in the current device/timer state |
 | `410` | Retired vendor cloud operation |
@@ -100,6 +100,18 @@ Common status codes:
 Browser mutations are allowed only when `Origin` is absent or exactly `http://<Host>`. Requests explicitly identified as cross-site are rejected. Backend integrations such as `curl`, Home Assistant, or Node-RED normally omit `Origin` and remain compatible. The device does not enable permissive CORS.
 
 Every API request must also be addressed to the timer by an IP address, a single-label name (`smarttimer`) or a name under a private suffix (`.local`, `.lan`, `.home.arpa`, `.internal`, `.localdomain`, `.home`); any other `Host` gets `403 host_rejected`. This keeps a website that re-points its own domain at the timer (DNS rebinding) out of the API. A local DNS name under a public domain you own is refused too; use the IP address or `.local` name instead. Requests over the timer's own setup access point are exempt, because phones open setup under their captive-portal check's name.
+
+A client may send an optional `X-OST-Client` header naming itself, for example
+`X-OST-Client: EOM plugin`. The timer attaches it to the events that request
+records, and the timer page shows it in Recent activity as the name the client
+reported. It is unauthenticated and display-only: any client can send any name,
+and it grants nothing. After trimming spaces and tabs it must be 1–16 printable
+ASCII characters; any other value is ignored without rejecting the request.
+Bluetooth, relay, expiry, emergency and boot events never carry it, and neither
+do firmware-upload events (`POST /api/v1/ota` does not read the header). The
+timer keeps up to four recent names; when a fifth arrives, older events that
+used the name it replaces lose their `client` field rather than show another
+name.
 
 JSON Schema files for the core local API live under
 [`schemas/local/`](schemas/local/); covered endpoint sections link to their
@@ -127,6 +139,8 @@ checking captured hardware responses.
 | `GET /api/v1/wifi/status` | Detailed station/AP and provisioning state |
 | `GET /api/v1/timer/controls` | Read whether pause and control locking are allowed |
 | `POST /api/v1/timer/controls` | Save `allow_pause` and/or `allow_control_lock` while open |
+| `GET /api/v1/timer/limits` | Read the maximum timer length |
+| `POST /api/v1/timer/limits` | Save `max_duration_ms` while open; raising it uses up a Reset-press arm |
 | `GET /api/v1/wifi/ap` | Read setup-AP identity and security state |
 | `PUT /api/v1/wifi/ap` | Change generated/custom AP name and open/WPA2 security |
 | `POST /api/v1/wifi/configure` | Test and then commit candidate credentials |
@@ -160,8 +174,10 @@ checking captured hardware responses.
 | `GET /api/v1/events/stream` | Open a full-status SSE stream; at most two clients on V1, three on V2 |
 | `GET /api/v1/capabilities` | Discover limits and supported features |
 | `POST /api/v1/ota/prepare` | Validate metadata and reserve a quiet OTA window |
-| `POST /api/v1/ota` | Physically armed, validated firmware upload |
-| `POST /api/v1/ota/download` | V2-only, physically armed download and install of the newest signed release over the timer's own Wi-Fi |
+| `GET /api/v1/ota/settings` | Read whether local updates skip the Reset press |
+| `POST /api/v1/ota/settings` | Save `without_press`; turning it on uses up a Reset-press arm while open |
+| `POST /api/v1/ota` | Physically armed (or owner-waived), validated firmware upload |
+| `POST /api/v1/ota/download` | V2-only, physically armed (or owner-waived) download and install of the newest signed release over the timer's own Wi-Fi |
 
 ## Status
 
@@ -211,6 +227,7 @@ Example while running on station Wi-Fi:
   "ota_armed": false,
   "ota_armed_remaining_ms": 0,
   "ota_unverified_allowed": false,
+  "ota_without_press": false,
   "identifying": false,
   "station_connected": true,
   "station_ip": "192.168.1.42",
@@ -237,6 +254,7 @@ Response fields:
 | `sealed` | `true` when software controls are locked for the session |
 | `pause_allowed` | `false` when the owner has switched pause off; pause then returns `409 control_disabled` (the legacy `/pause` returns `409` with body `failed`) |
 | `control_lock_allowed` | `false` when the owner has switched control locking off; lock-controls then returns `409 control_disabled` (the legacy `/setLockMode` returns `409` with body `failed`) |
+| `max_duration_ms` | The owner's [maximum timer length](#maximum-timer-length): the longest start, and the most time an adjustment may leave on the countdown. 24 hours unless lowered. It does not limit the total time locked |
 | `emergency_input_active` | `true` while the physical accessory circuit is asserted; outputs are open and start/resume/positive adjust are blocked |
 | `last_release_reason` | `boot`, `expired`, `user`, `emergency`, `adjusted_to_zero`, or `share_link_expired` (V2 relay: the share link holding the session expired) |
 | `share_link_limit_ms` | `null`, or ms until the timer opens by itself because the share link that started, extended, paused or sealed this session expires (V2 relay) |
@@ -251,6 +269,7 @@ Response fields:
 | `uptime_ms` / `server_time_ms` | Wraparound-safe device monotonic time |
 | `ota_armed_remaining_ms` | Physical update window remaining; zero when disarmed |
 | `ota_unverified_allowed` | `true` only after a second physical short press during the current arm window; permits one otherwise-unrecognized application image and is never persistent |
+| `ota_without_press` | The owner's saved setting that updates (local page and approved Bluetooth apps) need no Reset press (see [Updates without the Reset press](#updates-without-the-reset-press)); `ota_armed` still reports only the physical arm |
 | `ota_download` | V2 only. On-device download progress: `state` is `idle`, `checking`, `downloading`, `installing` or `failed`; except when idle it also has `received_bytes`, `total_bytes`, `version` and `error` (see [Download on the timer](#download-on-the-timer-v2)) |
 | `ap_security` | `open` or `wpa2`; this protects the setup AP only, not REST access through the router LAN |
 | `ap_password_set` | Whether an AP password exists; the password itself is never returned |
@@ -354,7 +373,7 @@ curl -X POST -H 'Content-Type: application/json' \
   http://smarttimer.local/api/v1/timer/start
 ```
 
-The timer must be open and `emergency_input_active` must be `false`. A second start does not replace or shorten an active timer; it returns `409 timer_active`. A held emergency input returns:
+The duration must be from 1 ms up to the [maximum timer length](#maximum-timer-length) (`max_duration_ms` in the status; 24 hours unless the owner lowered it), otherwise the start returns `400 invalid_duration`. The timer must be open and `emergency_input_active` must be `false`. A second start does not replace or shorten an active timer; it returns `409 timer_active`. A held emergency input returns:
 
 ```json
 {
@@ -374,7 +393,7 @@ curl -X POST -H 'Content-Type: application/json' \
   http://smarttimer.local/api/v1/timer/start
 ```
 
-Both values are required, the minimum must be nonzero, the maximum must not be less than the minimum, and the maximum cannot exceed 24 hours.
+Both values are required, the minimum must be nonzero, the maximum must not be less than the minimum, and the maximum cannot exceed the [maximum timer length](#maximum-timer-length) (24 hours unless the owner lowered it).
 
 ### Pause and resume
 
@@ -404,7 +423,7 @@ curl -X POST -H 'Content-Type: application/json' \
   http://smarttimer.local/api/v1/timer/adjust
 ```
 
-An adjustment that reaches zero opens the timer. An adjustment that would leave more than 24 hours remaining is rejected with `409 maximum_duration_reached`; the bundled UI displays a prominent maximum-duration notice. Adjustment is unavailable after controls are locked. A positive adjustment while the emergency input is asserted returns `409 emergency_input_active`; a negative adjustment is still accepted because it moves toward release.
+An adjustment that reaches zero opens the timer. An adjustment that would leave more than the [maximum timer length](#maximum-timer-length) remaining is rejected with `409 maximum_duration_reached`; deducting time is never refused because of that limit; the bundled UI displays a prominent maximum-duration notice. Adjustment is unavailable after controls are locked. A positive adjustment while the emergency input is asserted returns `409 emergency_input_active`; a negative adjustment is still accepted because it moves toward release.
 
 The common `operation_id` rules above make an adjustment atomic from an integration's perspective: a lost-response retry cannot apply the delta twice. Omitting the ID preserves the original behavior, where every accepted request applies its delta once.
 
@@ -473,6 +492,61 @@ alike. A switched-off control returns `409 control_disabled` (Bluetooth result
 affected. Status reports the current settings as `pause_allowed` and
 `control_lock_allowed`, and the bundled pages hide a control that is off. The
 settings cannot be changed through a share link.
+
+### Maximum timer length
+
+Response schema (GET and POST): [`schemas/local/timer-limits.schema.json`](schemas/local/timer-limits.schema.json).
+Request schema: [`schemas/local/timer-limits-request.schema.json`](schemas/local/timer-limits-request.schema.json).
+
+Firmware 1.1.0 and later let the owner set a maximum timer length from one
+minute up to the 24-hour ceiling. It caps the time left on the countdown at
+any moment, like the built-in 24-hour limit: starts (fixed or random) longer
+than it return `400 invalid_duration`, and adjustments that would leave more
+than it return `409 maximum_duration_reached`. It does not cap the total time
+a session stays locked: adding time again after some has run down, and
+pausing, can keep the lock closed longer than the maximum. Deducting time and
+unlocking are never refused because of it. Status and capabilities report it
+as `max_duration_ms`.
+
+```sh
+curl http://smarttimer.local/api/v1/timer/limits
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"max_duration_ms":7200000,"if_max_duration_ms":3600000}' \
+  http://smarttimer.local/api/v1/timer/limits
+```
+
+```json
+{"max_duration_ms": 7200000, "min_limit_ms": 60000, "ceiling_ms": 86400000, "recovered": false}
+```
+
+`recovered` is `true` when a saved maximum was found but could not be read
+back (damaged, or V2 storage failed): the timer then uses the one-minute floor
+until the owner saves a value, which clears it. A record that was never saved,
+or one erased completely, means 24 hours and is not reported.
+
+The checks run in this order:
+
+1. `max_duration_ms` must be an integer from 60000 to 86400000, and the
+   optional `if_max_duration_ms` an integer, otherwise `400 invalid_duration`.
+2. The timer must be open (`409 timer_active` otherwise), so a running session
+   keeps its time.
+3. If `if_max_duration_ms` is present and is not the timer's current maximum,
+   nothing changes and the reply is `409 max_duration_changed` with the
+   current value in `max_duration_ms`. Send the value the client decided
+   against, so a stale copy cannot turn a lower into a raise.
+4. Lowering needs no press. Raising needs a short Reset press on the unlocked
+   timer first, otherwise `403 reset_press_required`; "Update without pressing
+   Reset" does not replace that press. A saved raise uses the press up, so an
+   update needs another one.
+5. A failed save returns `503 storage_failed`. A lower value still applies
+   until restart, and is written by the next successful save of any setting;
+   a higher value is not applied.
+
+Saving the current value changes nothing and does not use up a press. Each
+change adds a `max_duration_changed` event with the new limit in `value_ms`.
+A value that was never saved means 24 hours, a damaged one means one minute
+(`recovered`), and the ten-second factory reset restores 24 hours. Bluetooth management can change it with opcode
+`0x5d`; share links cannot change it.
 
 ## Wi-Fi operations
 
@@ -902,8 +976,17 @@ wifi_standalone, wifi_disconnected, wifi_dhcp_timeout,
 ota_started, ota_succeeded, ota_failed,
 restart_requested, device_renamed, identify_started,
 access_point_configured, bluetooth_pairing_started,
-bluetooth_pairing_completed, bluetooth_pairing_revoked, share_link_expired
+bluetooth_pairing_completed, bluetooth_pairing_revoked, share_link_expired,
+ota_without_press_changed, max_duration_changed
 ```
+
+`ota_without_press_changed` records the owner turning
+[updates without the Reset press](#updates-without-the-reset-press) on
+(`value_ms` 1) or off (`value_ms` 0); an "off" that could not be saved still
+records, because it applies until restart. `max_duration_changed` records a new
+[maximum timer length](#maximum-timer-length) in `value_ms`. Events recorded by
+a request that sent a valid `X-OST-Client` header include `"client"` with that
+name (JSON-escaped); the field is absent otherwise.
 
 ### Capabilities
 
@@ -939,6 +1022,7 @@ Clients should use this endpoint when they need feature discovery rather than in
     "release_alias": true,
     "event_cursor": true,
     "mdns_discovery": true,
+    "max_duration_setting": true,
     "random_duration": true,
     "lock_controls": true,
     "wifi_scan": true,
@@ -1482,7 +1566,7 @@ For recovery from an allowlist mismatch—such as a newer legitimate vendor main
 
 This one-use override bypasses only the project marker and known-vendor allowlist. Target-family header validation (V1 ESP8266/DOUT/4 MB/40 MHz or V2 ESP32-C3/DIO/4 MB/80 MHz), OTA capacity, declared/actual length and CRC32, same-origin enforcement, and the open-timer requirement remain active. It is held only in RAM, does not extend the original five-minute window, expires or disappears on reboot, and is consumed when an upload begins even if that attempt fails. Size and CRC establish transfer integrity, not hardware compatibility or authenticity; a wrong image can remove all web recovery. The amber indicator cannot safely signal this mode because it represents energized lock-driver state.
 
-The prepare step responds with `{"ready":true,"quiet_window_ms":10000,"unverified_firmware_allowed":false}` (the last flag reflects the physical authorization). It does not write flash or consume the physical arm. It reserves ten seconds for the matching upload; the quiet window is extended while upload chunks arrive. Direct `POST /api/v1/ota` remains supported for existing clients, but cannot warn other browsers before its upload begins. All SSE streams are closed before the quiet/upload window. During a reserved/uploading window, other HTTP traffic receives:
+The prepare step responds with `{"ready":true,"quiet_window_ms":10000,"unverified_firmware_allowed":false}` (the last flag is true after the second Reset press, or while [updates without the Reset press](#updates-without-the-reset-press) applies to the request). It does not write flash or consume the physical arm. It reserves ten seconds for the matching upload; the quiet window is extended while upload chunks arrive. Direct `POST /api/v1/ota` remains supported for existing clients, but cannot warn other browsers before its upload begins. All SSE streams are closed before the quiet/upload window. During a reserved/uploading window, other HTTP traffic receives:
 
 ```json
 {"error":"firmware update in progress","code":"ota_in_progress","state":"open","retry_after_ms":30000}
@@ -1490,18 +1574,73 @@ The prepare step responds with `{"ready":true,"quiet_window_ms":10000,"unverifie
 
 There is deliberately no remote OTA-arm endpoint.
 
+### Updates without the Reset press
+
+Response schema (GET and POST): [`schemas/local/ota-settings.schema.json`](schemas/local/ota-settings.schema.json).
+Request schema: [`schemas/local/ota-settings-request.schema.json`](schemas/local/ota-settings-request.schema.json).
+
+An owner who updates often can save a setting that stands in for both Reset
+presses. While it is on, `POST /api/v1/ota/prepare`, `POST /api/v1/ota` and
+`POST /api/v1/ota/download`, and the Bluetooth management update and download
+commands from an approved app, accept a request without the physical arm, and
+an upload may carry firmware that is neither OpenSmartTimer nor a known vendor
+image (`unverified_firmware_allowed` is `true`). Everything else still applies:
+the timer must be open, an HTTP request must come from the timer's own page
+(trusted `Host`, same origin), a Bluetooth request from an approved,
+authenticated app, and the image is checked for the model's header, size and
+CRC32. The relay has no update command.
+
+```sh
+curl http://smarttimer.local/api/v1/ota/settings
+curl -X POST -d 'without_press=true' http://smarttimer.local/api/v1/ota/settings
+```
+
+```json
+{"without_press": true}
+```
+
+Without a press, an HTTP request is also refused (`403 ota_not_armed`) unless
+its `Host` names the timer (IP address or a local name, even on the timer's own
+access point), it is not marked `Sec-Fetch-Site: cross-site`, and it does not
+arrive over the timer's setup access point while that network is open (no
+WPA2 password). A Reset press still works in all of those cases. While the
+setting is on, `/api/v1/capabilities` reports `ota.physical_arm_required` as
+`false`; the `unverified_override*` fields still describe the one-use second
+press, which the setting makes unnecessary.
+
+Turning it on needs an open timer (`409 timer_active`) and an active Reset-press
+arm (`403 ota_not_armed`), and uses that arm up, so it can never be switched on
+from the network alone. Turning it off needs no press or open timer, but like
+other settings it waits while an update, a relay maintenance window or a
+restart is in progress (`409`/`503`). It takes effect at once, and if the save
+fails (`503 storage_failed`) it stays off until the next restart and is written
+with the next successful save of any setting; send it again. It is off by
+default, after the ten-second factory reset, when the saved record is damaged,
+and on V2 when the settings storage cannot be opened at boot. Firmware older
+than 1.1.0 does not know the setting: a factory reset done while such firmware
+is installed leaves it as it was, so turn it off before installing older
+firmware. On V1, a factory reset whose save fails leaves it on after the
+restart, and so does a V2 factory reset that cannot record itself before
+restarting. The setting can only be changed through this endpoint, not over
+Bluetooth management or the relay.
+
+With it on, anyone who can reach the timer on the local network, and any
+approved Bluetooth app, can install any firmware while the timer is open,
+including firmware that never opens the lock. Leave it off unless that network
+and those apps are trusted.
+
 ### Download on the timer (V2)
 
 `POST /api/v1/ota/download` lets a V2 download the newest signed release for its
 model from the configured update site over its own station Wi-Fi, instead of
 receiving the image from a browser or the Bluetooth app. It needs the same
-physical authorization as an upload: an open timer and the Reset-button arm,
-which the download uses up. The optional `release_version` names the version
+authorization as an upload: an open timer and the Reset-button arm, which the
+download uses up, or [updates without the Reset press](#updates-without-the-reset-press). The optional `release_version` names the version
 the person approved; if the site now offers a different one, the download stops.
 
 ```sh
 curl -X POST -H 'Content-Type: application/json' \
-  -d '{"release_version":"1.0.0"}' http://smarttimer.local/api/v1/ota/download
+  -d '{"release_version":"1.1.0"}' http://smarttimer.local/api/v1/ota/download
 ```
 
 `202 {"started":true}` means the download is running; follow `ota_download` in
@@ -1568,7 +1707,7 @@ These text routes preserve compatibility with the legacy vendor UI contract. The
 | `GET /UpdateCheck` | Always `false`; cloud update checking is disabled |
 | `POST /UpdateRun` | HTTP 410; cloud updating is disabled |
 | `GET /update` | Opens the local interface |
-| `POST /update` | Same physically armed firmware-only OTA flow as `/api/v1/ota` |
+| `POST /update` | Same firmware-only OTA flow and authorization as `/api/v1/ota` |
 
 The older 1.3 vendor `/mqtt`, `/mqttStop`, and `/pwValidation` routes are intentionally absent because they belonged to its remote-broker/password design. `/description.xml` UPnP discovery is also not reproduced; mDNS provides local discovery without the vendor service model.
 

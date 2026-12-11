@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "firmware_version": "1.1.0",
+  "recorded_utc": "2026-12-11T02:20:26Z",
+  "qualification": "hardware-qualified",
+  "source": {
+    "repository": "Xboarder56/OpenSmartTimer",
+    "revision": "f5bb237ce113645868897118e0b643cf5ec546cf"
+  },
+  "note": "The maintainer's bench report on one unit of each model with no person or load attached; not a certification. Every check ran on these CI-built images. Optional checks that are pending were not run for this release.",
+  "artifacts": [
+    {
+      "hardware_model": "MagBound Smart Timer V1",
+      "chip_family": "ESP8266",
+      "file": "OpenSmartTimer-1.1.0-MagBoundV1-ESP8266.bin",
+      "build_id": "7aec5b3ca4d3fe8d6f28737d",
+      "size_bytes": 522224,
+      "crc32": "79445985",
+      "sha256": "df7f89fa6fce113d8d0bef42ac11e15f7b5a1550538be64ddf742acf79a018b1",
+      "checks": {
+        "rest_sse": {
+          "status": "passed",
+          "summary": "29 REST/SSE checks and the live-update stream limit passed. Legacy pause and lock routes are refused when switched off; requests under a public hostname are refused."
+        },
+        "signed_http_ota": {
+          "status": "passed",
+          "summary": "Installed over local HTTP as a signed release after a physical arm; a tampered signature and a changed version were refused."
+        },
+        "mixed_transport_soak": {
+          "status": "passed",
+          "summary": "Two hours of mixed load (two live-update streams, continuous requests, Wi-Fi scans): 22,490 requests and 319 timer cycles with no failures or timeouts. The longest main-loop pause was 0.9 s, at start-up.",
+          "duration_seconds": 7203
+        },
+        "physical_safety": {
+          "status": "passed",
+          "summary": "The emergency input released a running session and a session with locked controls, and refused a new start while held. Restarted with the input held, the timer booted released and refused to start until it was let go."
+        },
+        "network_recovery": {
+          "status": "pending",
+          "summary": "Optional for a stable release; not checked on this image."
+        },
+        "ota_recovery_vendor_rollback": {
+          "status": "pending",
+          "summary": "Optional for a stable release; not checked on this image."
+        }
+      }
+    },
+    {
+      "hardware_model": "MagBound Smart Timer V2",
+      "chip_family": "ESP32-C3",
+      "file": "OpenSmartTimer-1.1.0-MagBoundV2-ESP32C3.bin",
+      "build_id": "4ab3f094670036bd7736f00d",
+      "size_bytes": 1235696,
+      "crc32": "33b14385",
+      "sha256": "a4378f9cc1b4b5ae88698ab0ac39e5c3928d621f3f3027733686305acad0215d",
+      "checks": {
+        "rest_sse": {
+          "status": "passed",
+          "summary": "29 REST/SSE checks and the live-update stream limit passed. Legacy pause and lock routes are refused when switched off; requests under a public hostname are refused."
+        },
+        "signed_http_ota": {
+          "status": "passed",
+          "summary": "Installed over local HTTP as a signed release after a physical arm; a tampered signature and a changed version were refused."
+        },
+        "mixed_transport_soak": {
+          "status": "passed",
+          "summary": "Two hours of mixed load (three live-update streams, continuous requests, Wi-Fi scans, six Bluetooth phases, four relay restarts): 18,963 requests and 293 timer cycles with no failures or timeouts. No main-loop pause reached 1 s, and the timed-release backstop never had to act. Free memory fell to 2.7 KB at its lowest, with every load active at once.",
+          "duration_seconds": 7203
+        },
+        "physical_safety": {
+          "status": "passed",
+          "summary": "The emergency input released a running session and a session with locked controls, and refused a new start while held. Restarted with the input held, the timer booted released and refused to start until it was let go."
+        },
+        "network_recovery": {
+          "status": "pending",
+          "summary": "Optional for a stable release; not checked on this image."
+        },
+        "ota_recovery_vendor_rollback": {
+          "status": "pending",
+          "summary": "Optional for a stable release; not checked on this image."
+        },
+        "bluetooth_approval_recovery": {
+          "status": "pending",
+          "summary": "Optional for a stable release; not checked on this image."
+        },
+        "signed_bluetooth_ota": {
+          "status": "pending",
+          "summary": "Optional for a stable release; not checked on this image."
+        },
+        "relay_qualification": {
+          "status": "passed",
+          "summary": "Owner page, link extension and expiry, lost-response retry and 19 link scenarios passed, and the relay recovered from four restarts during the soak."
+        }
+      }
+    }
+  ],
+  "checks": {
+    "companion_phone_pwa": {
+      "status": "pending",
+      "summary": "Optional for a stable release; real-phone install, offline launch, pairing and update were not checked for this release."
+    }
+  }
+}

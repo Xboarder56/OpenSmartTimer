@@ -48,6 +48,7 @@ RouteInfo routeInfo(WebApplication::ManagementRoute route) {
     case Route::OtaFinish:
     case Route::OtaAbort: return {"/api/v1/ota", false};
     case Route::OtaDownload: return {"/api/v1/ota/download", false};
+    case Route::TimerLimitsSet: return {"/api/v1/timer/limits", false};
   }
   return {"", false};
 }
@@ -57,6 +58,8 @@ WebApplication::ManagementReply WebApplication::manage(
     ManagementRoute route, const char* body, size_t bodyLength,
     const char* secret, size_t secretLength) {
   ManagementReply reply;
+  // Bluetooth requests carry no client name; never reuse an HTTP request's.
+  const TimerEventClientScope client(timer_);
   const RouteInfo info = routeInfo(route);
   requestFields_.clear();
   requestIsJson_ = false;
@@ -101,6 +104,7 @@ WebApplication::ManagementReply WebApplication::manage(
       case ManagementRoute::OtaFinish: routeBluetoothOtaFinish(); break;
       case ManagementRoute::OtaAbort: routeBluetoothOtaAbort(); break;
       case ManagementRoute::OtaDownload: routeOtaDownload(); break;
+      case ManagementRoute::TimerLimitsSet: routeTimerLimitsSet(); break;
     }
   }
   if (reply.body.length() == 0) {
@@ -141,7 +145,8 @@ void WebApplication::routeBluetoothWifiMode(bool suspended) {
 }
 
 // The Bluetooth update keeps every rule of the multipart upload: an open timer,
-// the physical Reset-button arm (consumed here), no scan, valid metadata, the
+// the physical Reset-button arm (consumed here) or the owner's saved
+// "Update without pressing Reset" setting, no scan, valid metadata, the
 // same streaming checks and the same held-back final chunk.
 void WebApplication::routeBluetoothOtaBegin() {
   const uint32_t nowMs = millis();
@@ -162,7 +167,7 @@ void WebApplication::routeBluetoothOtaBegin() {
               "wifi_scan_in_progress");
     return;
   }
-  if (!otaArmed(nowMs)) {
+  if (!otaPermitted(nowMs)) {
     sendError(403,
               "press and release the Reset button within two seconds to arm OTA while open",
               "ota_not_armed");
@@ -174,7 +179,7 @@ void WebApplication::routeBluetoothOtaBegin() {
               "release_verification_busy");
     return;
   }
-  const bool unverifiedAllowed = otaUnverifiedAllowed(nowMs);
+  const bool unverifiedAllowed = otaUnverifiedPermitted(nowMs);
   otaArmedUntilMs_ = 0;
   otaUnverifiedAllowed_ = false;
   if (!parseOtaMetadata(otaExpectedSize_, otaExpectedCrc32_)) {

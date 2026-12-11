@@ -11,6 +11,7 @@
 #include <esp_task_wdt.h>
 #endif
 
+#include "DeviceConfig.h"
 #include "Hardware.h"
 #if defined(SMART_TIMER_HARDWARE_V2)
 #include "BluetoothApplication.h"
@@ -67,7 +68,8 @@ void WebApplication::begin() {
   }
   commandAuthority_.begin(bootId_);
   minimumObservedFreeHeapBytes_ = Platform::minimumFreeHeapBytes();
-  const char* headers[] = {"Origin", "Host", "Sec-Fetch-Site", "Content-Type"};
+  const char* headers[] = {"Origin", "Host", "Sec-Fetch-Site", "Content-Type",
+                           "X-OST-Client"};
   server_.collectHeaders(headers, sizeof(headers) / sizeof(headers[0]));
   registerEventStreamHook();
   registerStaticRoutes();
@@ -125,7 +127,11 @@ void WebApplication::loop(uint32_t nowMs) {
     noteHeapLowWater(freeHeap);
   }
   ResetTrace::mark(ResetTrace::kWeb);
-  server_.handleClient();
+  {
+    // A name an HTTP client reports applies to its own request only.
+    const TimerEventClientScope client(timer_);
+    server_.handleClient();
+  }
   ResetTrace::mark(ResetTrace::kWebAfter);
   requestFields_.clear();
   requestIsJson_ = false;
@@ -216,6 +222,7 @@ void WebApplication::observeState(uint32_t nowMs,
   flags |= otaUnverifiedAllowed(nowMs) ? 0x100 : 0;
   flags |= timerStatus.pauseAllowed ? 0 : 0x200;
   flags |= timerStatus.sealAllowed ? 0 : 0x400;
+  flags |= otaWithoutPress() ? 0x4000 : 0;
 #if defined(SMART_TIMER_HARDWARE_V2)
   // Pages learn at once that a download began, failed or is installing.
   flags |= static_cast<uint16_t>(UpdateDownload::progress().phase) << 11;
@@ -263,6 +270,30 @@ bool WebApplication::otaArmed(uint32_t nowMs) const {
 
 bool WebApplication::otaUnverifiedAllowed(uint32_t nowMs) const {
   return otaUnverifiedAllowed_ && otaArmed(nowMs);
+}
+
+bool WebApplication::otaWithoutPress() const {
+  return network_.settings().updatesWithoutPress();
+}
+
+// The owner's saved setting stands in for both Reset presses, for the local
+// page and approved Bluetooth apps alike. The relay never reaches OTA.
+bool WebApplication::otaPermitted(uint32_t nowMs) {
+  return otaArmed(nowMs) || (otaWithoutPress() && otaWaiverReachable());
+}
+
+bool WebApplication::otaUnverifiedPermitted(uint32_t nowMs) {
+  return otaUnverifiedAllowed(nowMs) || (otaWithoutPress() && otaWaiverReachable());
+}
+
+// Without a press, an HTTP request must name the timer (no DNS rebinding, even
+// on its own access point), must not come from another site, and must not
+// arrive over an open setup network that anyone nearby can join.
+bool WebApplication::otaWaiverReachable() {
+  if (capture_ != nullptr) return true;  // an approved, authenticated Bluetooth app
+  if (!HttpRequestFields::localHost(headerText("Host").c_str())) return false;
+  if (server_.header("Sec-Fetch-Site") == "cross-site") return false;
+  return !requestFromAccessPoint() || network_.accessPointStartedSecured();
 }
 
 uint32_t WebApplication::otaArmedRemainingMs(uint32_t nowMs) const {
@@ -567,11 +598,12 @@ void WebApplication::handleOtaUpload() {
       otaError_ = "wait for the Wi-Fi scan to finish before updating";
       return;
     }
-    const bool armed = otaArmed(nowMs);
-    const bool unverifiedAllowed = otaUnverifiedAllowed(nowMs);
+    const bool armed = otaPermitted(nowMs);
+    const bool unverifiedAllowed = otaUnverifiedPermitted(nowMs);
     const bool trustedHost = requestFromAccessPoint() ||
-                             HttpRequestFields::localHost(server_.header("Host").c_str());
-    otaAllowed_ = trustedHost && sameOrigin() && timer_.isOpen() && armed && !bluetoothOtaActive_;
+                             HttpRequestFields::localHost(headerText("Host").c_str());
+    otaAllowed_ = trustedHost && sameOrigin() && server_.header("Sec-Fetch-Site") != "cross-site" &&
+                  timer_.isOpen() && armed && !bluetoothOtaActive_;
     otaUploadUnverifiedAllowed_ = otaAllowed_ && unverifiedAllowed;
     if (otaAllowed_) {
       // Only an accepted upload uses up the physical arm. A rejected attempt
@@ -659,7 +691,7 @@ void WebApplication::handleOtaPrepare() {
     sendError(409, "firmware updates require an open timer", "timer_active");
     return;
   }
-  if (!otaArmed(nowMs)) {
+  if (!otaPermitted(nowMs)) {
     sendError(403,
               "press and release the Reset button within two seconds to arm OTA while open",
               "ota_not_armed");
@@ -693,7 +725,7 @@ void WebApplication::handleOtaPrepare() {
            "{\"ready\":true,\"quiet_window_ms\":" +
                String(kOtaPrepareWindowMs) +
                ",\"unverified_firmware_allowed\":" +
-               String(otaUnverifiedAllowed(nowMs) ? "true" : "false") +
+               String(otaUnverifiedPermitted(nowMs) ? "true" : "false") +
                "}");
 }
 
@@ -747,7 +779,7 @@ void WebApplication::scheduleWifiChange(const String& ssid,
 #if defined(SMART_TIMER_HARDWARE_V2)
 // Starts the V2 on-device download (docs/GITHUB_UPDATES.md). The same gates
 // as an upload apply: an open timer and the physical Reset-button arm, which
-// the download uses up.
+// the download uses up, or the owner's saved setting.
 void WebApplication::routeOtaDownload() {
   if (!allowRequest(true)) {
     return;
@@ -757,7 +789,7 @@ void WebApplication::routeOtaDownload() {
     sendError(409, "firmware updates require an open timer", "timer_active");
     return;
   }
-  if (!otaArmed(nowMs)) {
+  if (!otaPermitted(nowMs)) {
     sendError(403,
               "press and release the Reset button within two seconds to arm OTA while open",
               "ota_not_armed");

@@ -322,7 +322,7 @@ OTA is available only when the timer is open and a press of the Reset button is 
 The upload transaction is intentionally stricter than the stock updater:
 
 1. Optionally preflight the declared byte length and CRC32, then reserve a ten-second quiet window. Bundled control pages receiving `ota_in_progress` back off for 30 seconds before polling again.
-2. Verify same-origin policy, open timer, and physical arm window when the upload begins.
+2. Verify same-origin policy, open timer, and physical arm window (or the owner's saved "Update without pressing Reset" setting) when the upload begins.
 3. Require declared byte length and CRC32, and require them to match an active preflight reservation.
 4. Reject a length larger than the available OTA slot.
 5. Inspect the image header for the selected target: ESP8266/DOUT/4 MB/40 MHz for V1, or chip ID 5 ESP32-C3/DIO/4 MB/80 MHz for V2.
@@ -339,7 +339,7 @@ That guard does **not** prove automatic rollback. An application OTA does not re
 
 ## 11. Web interface design
 
-The interface assets—HTML, CSS, application JavaScript, localization and appearance modules—are gzip-compressed during the PlatformIO pre-build and linked into application flash. The timer-hosted shell requires no external assets or services. The Bluetooth app reuses `web/styles.css`, `web/i18n.js` and `web/appearance.js`; the separately deployed relay keeps its own CSS and an identical appearance module.
+The interface assets—HTML, CSS, application JavaScript, localization and appearance modules—are minified and gzip-compressed during the PlatformIO pre-build and linked into application flash. Minifying (`scripts/build/web_minify.py`) removes only whitespace and comments: names are kept, the build stops if any string, template or regular-expression literal would change, and nested template literals are refused because the minifier cannot keep their text. `web/` itself stays readable. The timer-hosted shell requires no external assets or services. The Bluetooth app reuses `web/styles.css`, `web/i18n.js` and `web/appearance.js`; the separately deployed relay keeps its own CSS and an identical appearance module.
 
 The UI:
 

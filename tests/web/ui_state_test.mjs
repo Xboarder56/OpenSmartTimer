@@ -168,3 +168,38 @@ test('request failure warns immediately; deliberate OTA pause does not reconnect
   assert.equal(h.$('connectionWarning').classList.contains('hidden'), true);
   assert.equal(h.context.fallbacks, 0);
 });
+
+// One named function from web/app.js, matched by braces.
+function appFunction(signature) {
+  const start = webSource.indexOf(signature);
+  assert.ok(start >= 0, signature);
+  let depth = 0;
+  for (let index = webSource.indexOf('{', start); index < webSource.length; index++) {
+    if (webSource[index] === '{') depth++;
+    if (webSource[index] === '}' && --depth === 0) return webSource.slice(start, index + 1);
+  }
+  throw new Error(`unterminated ${signature}`);
+}
+
+test('Recent activity labels the owner-setting events and quotes a reported client name in both languages', () => {
+  for (const language of ['en', 'zh-Hans']) {
+    const { i18n } = languageHarness({ language });
+    const context = vm.createContext({ i18n, bluetoothCache: null,
+      t: (key, values = {}) => i18n.text(key, values) });
+    vm.runInContext(`${appFunction('  function formatTime(')}\n${appFunction('  function eventLabel(')}`, context);
+    const label = event => context.eventLabel(event);
+    const hour = context.formatTime(3600000);
+    const zh = language === 'zh-Hans';
+    assert.equal(label({ type: 'max_duration_changed', value_ms: 3600000 }),
+      zh ? `最长计时时长已设为 ${hour}` : `Maximum timer length set to ${hour}`);
+    assert.equal(label({ type: 'ota_without_press_changed', value_ms: 1 }),
+      zh ? '已开启“无需按 Reset 即可更新”' : 'Update without pressing Reset turned on');
+    assert.equal(label({ type: 'ota_without_press_changed', value_ms: 0 }),
+      zh ? '已关闭“无需按 Reset 即可更新”' : 'Update without pressing Reset turned off');
+    // The name is shown as reported, in quotes; "$&" and "$'" stay literal.
+    const named = label({ type: 'max_duration_changed', value_ms: 3600000, client: "EOM $& $' plugin" });
+    assert.ok(named.endsWith(zh ? ' · 客户端自称“EOM $& $\' plugin”' : ' · reported by “EOM $& $\' plugin”'), named);
+    assert.equal(label({ type: 'device_renamed' }).includes('“'), false);
+    assert.equal(i18n.text('Join {ssid}?', { ssid: '$1$$' }), zh ? '连接到 $1$$？' : 'Join $1$$?');
+  }
+});

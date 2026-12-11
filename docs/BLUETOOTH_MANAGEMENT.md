@@ -11,7 +11,9 @@ the same JSON body and the same HTTP-style status code, except for the compact
 terminal receipt when an app removes its own authority (below). The temporary Wi-Fi suspend/resume operations are Bluetooth-only so a local
 Wi-Fi page cannot accidentally shut down its own access path. The timer
 authority (`TimerController`), the physical Reset-button arm for firmware
-updates, and the "timer must be open" rule for configuration all apply unchanged.
+updates (or the owner's saved "Update without pressing Reset" setting, which
+only the local page can turn on), and the "timer must be open" rule for
+configuration all apply unchanged.
 
 Every approved, authenticated BLE app has administrative access to all
 pairings, not just its own. It can rename/revoke another approval, revoke all,
@@ -215,10 +217,20 @@ responses are the ones documented in the [API](API.md).
 | `0x5a` | Turn Bluetooth off | `GET /api/v1/bluetooth/disable` | — |
 | `0x5b` | Suspend Wi-Fi/AP while Bluetooth is connected¹ | Bluetooth only | `{}`; no secret |
 | `0x5c` | Restore saved Wi-Fi/AP mode | Bluetooth only | `{}`; no secret |
+| `0x5d` | Maximum timer length² | `POST /api/v1/timer/limits` | — |
 
 ¹ Firmware advertising `wifi_disconnect_restore_supported: true` restores
 networking on disconnect or host reset. Earlier firmware keeps it suspended
 until an explicit resume or restart.
+
+² JSON `{"max_duration_ms":…,"if_max_duration_ms":…}`, 1.1.0 and later;
+`if_max_duration_ms` is optional and, when it is not the current maximum,
+gets `409 max_duration_changed` with the current value. Only while the timer
+is open. Lowering needs no press; raising needs a short Reset press on the
+unlocked timer first (`403 reset_press_required` otherwise). The current limit
+is `max_duration_ms` in the status (`0x47`) and capabilities (`0x46`) replies
+and in the capabilities characteristic. Earlier firmware answers `0x5d` as an
+unknown opcode. The relay cannot change it.
 
 Changes that restart the timer (AP settings, rename, restart) reply first and
 restart about 1.5 seconds later, so the Bluetooth connection then drops. Joining
@@ -320,7 +332,7 @@ while an update is in progress.
 Wi-Fi network with Internet access: the app only starts it, and the timer
 downloads, verifies and installs the image itself (see
 [Download on the timer](API.md#download-on-the-timer-v2)). It needs the same
-open timer and Reset-button arm, which it uses up, and returns `202` with
+open timer and Reset-button arm (which it uses up) or the saved setting, and returns `202` with
 `{"started":true}`. Follow `ota_download` in status (`0x47`); the connection may
 stay open or close. Every rejection uses the HTTP route's status and code.
 Older firmware rejects the unknown opcode, so an app falls back to `0x70`–`0x73`.

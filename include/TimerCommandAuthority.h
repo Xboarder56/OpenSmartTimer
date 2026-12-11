@@ -116,8 +116,8 @@ class TimerCommandAuthority {
  private:
   TimerCommandOutcome startTimer(const TimerCommand& command, uint32_t nowMs);
   TimerCommandOutcome adjustTimer(int32_t deltaMs, uint32_t maxHoldMs, uint32_t nowMs);
-  static bool validParameters(const TimerCommand& command,
-                              TimerCommandResult& failure);
+  bool validParameters(const TimerCommand& command,
+                       TimerCommandResult& failure) const;
 
   TimerController& timer_;
   uint32_t bootId_ = 0;

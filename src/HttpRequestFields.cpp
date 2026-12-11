@@ -206,6 +206,26 @@ bool endsWithIgnoringCase(const char* text, size_t length, const char* suffix) {
 }
 }  // namespace
 
+bool HttpRequestFields::clientName(const char* text, char* output, size_t size) {
+  constexpr size_t kMaximumLength = 16;
+  if (output == nullptr || size <= kMaximumLength) return false;
+  output[0] = '\0';
+  if (text == nullptr) return false;
+  size_t end = strlen(text);
+  size_t start = 0;
+  while (start < end && (text[start] == ' ' || text[start] == '\t')) ++start;
+  while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t')) --end;
+  const size_t length = end - start;
+  if (length == 0 || length > kMaximumLength) return false;
+  for (size_t i = start; i < end; ++i) {
+    const uint8_t character = static_cast<uint8_t>(text[i]);
+    if (character < 0x20 || character > 0x7E) return false;
+  }
+  memcpy(output, text + start, length);
+  output[length] = '\0';
+  return true;
+}
+
 bool HttpRequestFields::localHost(const char* host) {
   if (host == nullptr || *host == '\0') return false;
   size_t length = strlen(host);
@@ -301,6 +321,8 @@ bool HttpRequestFields::validateForRoute(const char* route) {
       allowed = true; expected = Type::Boolean;
     } else if (at("/api/v1/timer/controls") && (is("allow_pause") || is("allow_control_lock"))) {
       allowed = true; expected = Type::Boolean;
+    } else if (at("/api/v1/timer/limits") && (is("max_duration_ms") || is("if_max_duration_ms"))) {
+      allowed = true; expected = Type::Integer;
     } else if (at("/api/v1/wifi/configure") && (is("ssid") || is("password"))) {
       allowed = true;
     } else if (at("/api/v1/wifi/ap")) {
@@ -316,6 +338,8 @@ bool HttpRequestFields::validateForRoute(const char* route) {
     } else if (at("/api/v1/bluetooth/apps/label") || at("/api/v1/bluetooth/apps/revoke")) {
       if (is("app_id")) { allowed = true; expected = Type::Integer; }
       if (at("/api/v1/bluetooth/apps/label") && is("label")) allowed = true;
+    } else if (at("/api/v1/ota/settings") && is("without_press")) {
+      allowed = true; expected = Type::Boolean;
     } else if (at("/api/v1/ota/download")) {
       if (is("release_version")) allowed = true;
     } else if (at("/api/v1/ota/prepare") || at("/api/v1/ota")) {

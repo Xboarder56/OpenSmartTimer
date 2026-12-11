@@ -81,7 +81,7 @@
 
       <section id="durationLimitBanner" class="onboarding-banner duration-limit-banner hidden" role="alert" aria-labelledby="durationLimitTitle">
         <div class="onboarding-icon" aria-hidden="true">!</div>
-        <div><span class="eyebrow">Duration limit</span><strong id="durationLimitTitle">Maximum lock duration reached</strong><p>The lock duration cannot exceed 24 hours.</p></div>
+        <div><span class="eyebrow">Duration limit</span><strong id="durationLimitTitle">Maximum lock duration reached</strong><p></p></div>
       </section>
 
       <section id="appView" class="timer-workspace">
@@ -331,6 +331,19 @@
           <p id="sessionControlsMessage" class="helper" role="status" aria-live="polite"></p>
         </section>
 
+        <section class="settings-section">
+          <form id="maxDurationForm">
+            <span class="eyebrow">Safety</span><h3>Maximum timer length</h3>
+            <p class="helper">The most time the countdown can hold, whether set from a page, app or share link. Adding time later and pausing can still keep the lock closed for longer. Change it only while unlocked; raising it needs a short Reset press.</p>
+            <div class="relay-custom">
+              <label for="maxDurationHours">Hours<input id="maxDurationHours" type="number" inputmode="numeric" min="0" max="24" step="1" value="24"></label>
+              <label for="maxDurationMinutes">Minutes<input id="maxDurationMinutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
+            </div>
+            <button id="maxDurationButton" class="secondary wide" type="submit">Save maximum</button>
+            <p id="maxDurationMessage" class="update-status" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
         <section id="bluetoothSection" class="settings-section bluetooth-section hidden">
           <div class="form-heading"><div><span class="eyebrow">Wireless control</span><h3>Bluetooth</h3></div></div>
           <p class="helper">Approve up to three apps for control without Wi-Fi. Only one app can connect at a time; disconnect it before switching devices.</p>
@@ -543,6 +556,14 @@
             <button id="otaButton" class="secondary wide" type="submit" disabled>Install update</button>
             <p id="otaMessage" class="update-status" role="status"></p>
           </form>
+          <div class="update-block">
+            <label class="mode-switch" for="otaWithoutPressToggle">
+              <input id="otaWithoutPressToggle" type="checkbox" role="switch">
+              <span class="switch-track" aria-hidden="true"><span></span></span>
+              <span><strong>Update without pressing Reset</strong><small>Turning this on takes one Reset press. Stays on after restart.</small></span>
+            </label>
+            <p id="otaWithoutPressMessage" class="update-status" role="status"></p>
+          </div>
           <details class="bluetooth-advanced update-notes">
             <summary>About firmware updates</summary>
             <div class="firmware-scope"><strong>Firmware only</strong><span>The vendor filesystem is left untouched. Exact supported original firmware images can also be restored here.</span></div>

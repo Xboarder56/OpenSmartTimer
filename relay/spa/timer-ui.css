@@ -393,9 +393,12 @@ dd { max-width: 64%; overflow: hidden; margin: 0; font-size: 12px; font-weight: 
 .bluetooth-app-row small { display: block; margin: 7px 0; }
 .bluetooth-app-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bluetooth-app-actions button { flex: 0 1 auto; width: auto; min-height: 44px; padding: 8px 12px; font-size: 13px; }
-.bluetooth-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-.bluetooth-actions button { width: auto; min-width: 0; min-height: 44px; flex: 0 0 auto; align-self: center; margin-left: auto; padding: 10px 13px; white-space: nowrap; }
-.bluetooth-actions .bluetooth-toggle { min-width: 0; flex: 1 1 auto; }
+/* Paired apps: Save, Replace, Remove in one even row. */
+.bluetooth-app-row .bluetooth-app-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bluetooth-app-row .bluetooth-app-actions button { width: 100%; min-width: 0; padding: 8px 6px; white-space: nowrap; }
+.bluetooth-app-row .danger-action { color: var(--red); }
+.bluetooth-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.bluetooth-actions button { width: 100%; min-height: 44px; }
 .bluetooth-toggle { min-height: 44px; border: 1px solid var(--line); }
 .bluetooth-toggle:has(input:disabled) { cursor: not-allowed; opacity: .45; }
 .bluetooth-pairing-note { margin: 9px 2px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
@@ -617,8 +620,6 @@ html[data-theme="light"] .status-toast small { color: #47705f; }
   .settings-scroll { padding: 17px; }
   .settings-section, .details-card { padding: 16px; }
   .maintenance-actions { grid-template-columns: 1fr; }
-  .bluetooth-actions { display: flex; }
-  .bluetooth-actions button { min-width: 0; }
   .guide-header { padding: 17px; }
   .guide-scroll { padding: 3px 17px 18px; }
   .guide-list > div { display: grid; gap: 5px; }

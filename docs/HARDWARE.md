@@ -478,7 +478,7 @@ factory-reset. The application permits one inbound connection, and the
 framework is built for that single link with four bonds, the extra bond
 reserved for pairing replacement. Central, scanner and GATT-client support is
 not compiled in; timer discovery and mirroring are not implemented.
-Authenticated management includes settings and physically armed OTA.
+Authenticated management includes settings and physically armed OTA (or OTA under the owner's saved "Update without pressing Reset" setting).
 The ESP8266 V1 has no BLE support. See [Bluetooth Low Energy design](BLUETOOTH.md)
 for UUIDs, frames, authentication, validation, security limitations, and the
 unimplemented two-timer control boundary.

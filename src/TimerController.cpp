@@ -1,7 +1,34 @@
 #include "TimerController.h"
 
+#include <cstring>
+
 #include "DeadlineBackstop.h"
 #include "Hardware.h"
+
+// Recent activity is kept in RAM on both models; keep each entry small.
+#if defined(SMART_TIMER_HARDWARE_V2)
+static_assert(sizeof(TimerEvent) == 28, "V2 TimerEvent size");
+#else
+static_assert(sizeof(TimerEvent) == 24, "V1 TimerEvent size");
+#endif
+
+namespace {
+// Releases the timer makes on its own, and the emergency input, never carry
+// a reported client name, even when they happen inside a client's request.
+bool carriesClient(TimerEventType type) {
+  switch (type) {
+    case TimerEventType::Boot:
+    case TimerEventType::Expired:
+    case TimerEventType::ShareLinkExpired:
+    case TimerEventType::EmergencyRelease:
+    case TimerEventType::EmergencyInputActivated:
+    case TimerEventType::EmergencyInputCleared:
+      return false;
+    default:
+      return true;
+  }
+}
+}  // namespace
 
 void TimerController::begin() {
   state_ = TimerState::Open;
@@ -64,7 +91,11 @@ bool TimerController::settleDue(uint32_t nowMs) {
   bluetoothEventAppId_ = 0;
   shareLinkEvent_ = false;
 #endif
+  char client[kEventClientSize];
+  memcpy(client, eventClient_, sizeof(client));
+  eventClient_[0] = '\0';
   tick(nowMs);
+  memcpy(eventClient_, client, sizeof(eventClient_));
 #if defined(SMART_TIMER_HARDWARE_V2)
   bluetoothEventAppId_ = appId;
   shareLinkEvent_ = shareLink;
@@ -116,7 +147,7 @@ bool TimerController::emergencyInputActive() const {
 
 bool TimerController::start(uint32_t durationMs, uint32_t nowMs) {
   if (settleDue(nowMs) || state_ != TimerState::Open || durationMs == 0 ||
-      durationMs > Hardware::kMaximumDurationMs || emergencyInputActive()) {
+      durationMs > maximumDurationMs_ || emergencyInputActive()) {
     return false;
   }
   state_ = TimerState::Running;
@@ -148,7 +179,7 @@ bool TimerController::setRemaining(uint32_t durationMs, uint32_t nowMs) {
   if (settleDue(nowMs)) {
     return false;  // not restarted below as if it had been open
   }
-  if (durationMs == 0 || durationMs > Hardware::kMaximumDurationMs || sealed_ ||
+  if (durationMs == 0 || durationMs > maximumDurationMs_ || sealed_ ||
       emergencyInputActive()) {
     return false;
   }
@@ -235,7 +266,9 @@ bool TimerController::adjust(int32_t deltaMs, uint32_t nowMs) {
     release(ReleaseReason::AdjustedToZero, nowMs);
     return true;
   }
-  if (adjusted > Hardware::kMaximumDurationMs) {
+  // Only lengthening is held to the owner's limit; shortening never is.
+  if (adjusted > Hardware::kMaximumDurationMs ||
+      (deltaMs > 0 && adjusted > maximumDurationMs_)) {
     return false;
   }
 
@@ -274,9 +307,26 @@ TimerSnapshot TimerController::snapshot(uint32_t nowMs) const {
           pauseAllowed_, sealAllowed_};
 }
 
+void TimerController::setEventClient(const char* name) {
+  memset(eventClient_, 0, sizeof(eventClient_));
+  if (name == nullptr) {
+    return;
+  }
+  const size_t length = strnlen(name, sizeof(eventClient_) - 1);
+  memcpy(eventClient_, name, length);
+}
+
 void TimerController::setControlPolicy(bool allowPause, bool allowSeal) {
   pauseAllowed_ = allowPause;
   sealAllowed_ = allowSeal;
+}
+
+void TimerController::setMaximumDurationMs(uint32_t maximumMs) {
+  static_assert(24UL * 60UL * 60UL * 1000UL == Hardware::kMaximumDurationMs,
+                "the default owner limit is the hardware ceiling");
+  if (maximumMs < kMinimumMaximumDurationMs) maximumMs = kMinimumMaximumDurationMs;
+  if (maximumMs > Hardware::kMaximumDurationMs) maximumMs = Hardware::kMaximumDurationMs;
+  maximumDurationMs_ = maximumMs;
 }
 
 TimerEvent TimerController::eventAt(uint8_t chronologicalIndex) const {
@@ -347,6 +397,10 @@ const char* TimerController::eventName(TimerEventType type) {
       return "bluetooth_pairing_revoked";
     case TimerEventType::ShareLinkExpired:
       return "share_link_expired";
+    case TimerEventType::OtaWithoutPressChanged:
+      return "ota_without_press_changed";
+    case TimerEventType::MaxDurationChanged:
+      return "max_duration_changed";
     case TimerEventType::Boot:
     default:
       return "boot";
@@ -434,4 +488,44 @@ void TimerController::recordEvent(TimerEventType type, uint32_t nowMs,
                     , bluetoothEventAppId_, shareLinkEvent_
 #endif
                     };
+  if (eventClient_[0] != '\0' && carriesClient(type)) {
+    events_[index].clientIndex = clientSlotFor(index);
+  }
+}
+
+const char* TimerController::eventClient(const TimerEvent& event) const {
+  return event.clientIndex < kEventClientNames ? clientNames_[event.clientIndex] : "";
+}
+
+// The table slot for the current reported name: the slot already holding it,
+// else an unused slot, else the one whose latest event is oldest. Events
+// still pointing at a reused slot lose their name rather than show another.
+uint8_t TimerController::clientSlotFor(uint8_t newest) {
+  for (uint8_t slot = 0; slot < kEventClientNames; ++slot) {
+    if (strncmp(clientNames_[slot], eventClient_, kEventClientSize) == 0) {
+      return slot;
+    }
+  }
+  uint8_t chosen = 0;
+  int chosenLatest = kEventCapacity;
+  for (uint8_t slot = 0; slot < kEventClientNames; ++slot) {
+    int latest = -1;
+    for (uint8_t i = 0; i < eventCount_; ++i) {
+      const uint8_t position = (eventStart_ + i) % kEventCapacity;
+      if (position != newest && events_[position].clientIndex == slot) {
+        latest = i;
+      }
+    }
+    if (latest < chosenLatest) {
+      chosen = slot;
+      chosenLatest = latest;
+    }
+  }
+  for (uint8_t i = 0; i < kEventCapacity; ++i) {
+    if (i != newest && events_[i].clientIndex == chosen) {
+      events_[i].clientIndex = kNoEventClient;
+    }
+  }
+  memcpy(clientNames_[chosen], eventClient_, kEventClientSize);
+  return chosen;
 }

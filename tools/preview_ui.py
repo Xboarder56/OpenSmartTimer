@@ -6,9 +6,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 import json
+import os
 import random
 import re
+import runpy
 import secrets
+import tempfile
+import threading
 import time
 
 
@@ -22,12 +26,29 @@ if VERSION_MATCH is None:
     raise RuntimeError("platformio.ini must define firmware_version")
 FIRMWARE_VERSION = VERSION_MATCH.group(1)
 MAX_DURATION_MS = 24 * 60 * 60 * 1000
+CLIENTLESS_EVENTS = {"boot", "expired", "share_link_expired", "emergency_release",
+                     "emergency_input_activated", "emergency_input_cleared"}
+
+
+def reported_client(value):
+    """X-OST-Client as the firmware accepts it: 1-16 printable ASCII after trimming."""
+    name = (value or "").strip(" \t")
+    if 1 <= len(name) <= 16 and all(0x20 <= ord(character) <= 0x7E for character in name):
+        return name
+    return ""
 PREVIEW_BUILD_ID = "000000000000000000000000"
 
 
 class PreviewState:
     def __init__(self, hardware_v2=False):
         self.download_demo = False
+        # Stand-in for a Reset press (--demo-ota-armed); never installs anything.
+        self.ota_armed = False
+        self.ota_without_press = False
+        # The owner's maximum timer length (POST /api/v1/timer/limits).
+        self.max_duration_ms = MAX_DURATION_MS
+        # A saved maximum that could not be read (--demo-max-recovered).
+        self.max_duration_recovered = False
         self.download = None
         self.hardware_v2 = bool(hardware_v2)
         self.sse_client_limit = 3 if self.hardware_v2 else 2  # matches the firmware
@@ -77,6 +98,9 @@ class PreviewState:
             "state": "open", "sealed": False,
             "emergency_input_active": False, "session_sequence": 0,
         }]
+        # X-OST-Client of the request being handled, per handler thread:
+        # ThreadingHTTPServer runs requests concurrently.
+        self._request = threading.local()
         self.recent_operations = {}
         self.recent_operation_order = []
         self.bluetooth_initialized = False
@@ -121,6 +145,10 @@ class PreviewState:
             "emergency_input_active": self.emergency_input_active,
             "session_sequence": self.session_sequence,
         })
+        # The firmware attaches a valid X-OST-Client name to the events of
+        # that request, never to boot, expiry or emergency events.
+        if self.request_client and event_type not in CLIENTLESS_EVENTS:
+            self.events[-1]["client"] = self.request_client
         self.events = self.events[-16:]
 
     def update(self):
@@ -187,8 +215,8 @@ class PreviewState:
     def start(self, duration_ms):
         if self.emergency_input_active:
             raise ValueError("Emergency input is active")
-        if not 0 < duration_ms <= MAX_DURATION_MS:
-            raise ValueError("Duration must be between one millisecond and 24 hours")
+        if not 0 < duration_ms <= self.max_duration_ms:
+            raise ValueError("duration must be between 1 ms and the maximum timer length")
         self.state = "running"
         self.session_sequence += 1
         self.sealed = False
@@ -215,6 +243,18 @@ class PreviewState:
             self.deadline = time.monotonic() + self.remaining_ms / 1000
         self.event("adjusted", delta_ms)
 
+    @property
+    def request_client(self):
+        return getattr(self._request, "client", "")
+
+    @request_client.setter
+    def request_client(self, value):
+        self._request.client = value
+
+    def timer_limits(self):
+        return {"max_duration_ms": self.max_duration_ms, "min_limit_ms": 60000, "ceiling_ms": MAX_DURATION_MS,
+                "recovered": self.max_duration_recovered}
+
     def snapshot(self):
         self.update()
         return {
@@ -225,7 +265,7 @@ class PreviewState:
             "emergency_input_active": self.emergency_input_active,
             "remaining_ms": self.remaining_ms,
             "session_duration_ms": self.session_duration_ms,
-            "max_duration_ms": MAX_DURATION_MS,
+            "max_duration_ms": self.max_duration_ms,
             "api_version": "v1",
             "hardware_model": "MagBound Smart Timer V2" if self.hardware_v2 else "MagBound Smart Timer V1",
             "chip_family": "ESP32-C3" if self.hardware_v2 else "ESP8266",
@@ -251,9 +291,10 @@ class PreviewState:
             "server_time_ms": self.uptime_ms(),
             "last_release_reason": self.last_release_reason,
             "share_link_limit_ms": None,
-            "ota_armed": False,
-            "ota_armed_remaining_ms": 0,
+            "ota_armed": self.ota_armed,
+            "ota_armed_remaining_ms": 300000 if self.ota_armed else 0,
             "ota_unverified_allowed": False,
+            "ota_without_press": self.ota_without_press,
             **({"ota_download": self.download_status()} if self.hardware_v2 else {}),
             "identifying": False,
             "wifi_state": self.wifi_state,
@@ -410,8 +451,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             if urlparse(self.path).query:
                 raise ValueError("Do not mix JSON and query fields")
             strings = {"ssid", "password", "security", "name", "operation_id", "if_boot_id", "if_session_id"}
-            numbers = {"duration_ms", "min_ms", "max_ms", "delta_ms", "image_size"}
-            booleans = {"use_device_name", "keep_password", "standalone", "sealed", "allow_pause", "allow_control_lock"}
+            numbers = {"duration_ms", "min_ms", "max_ms", "delta_ms", "image_size", "max_duration_ms", "if_max_duration_ms"}
+            booleans = {"use_device_name", "keep_password", "standalone", "sealed", "allow_pause", "allow_control_lock", "without_press"}
             for key, value in values.items():
                 if key == "if_session_id" and value is None:
                     continue
@@ -520,6 +561,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 "ap_password_set": snapshot["ap_password_set"],
                 "ap_uses_device_name": snapshot["ap_uses_device_name"],
             })
+            return
+        if path == "/api/v1/ota/settings":
+            self.send_json({"without_press": STATE.ota_without_press})
+            return
+        if path == "/api/v1/timer/limits":
+            self.send_json(STATE.timer_limits())
             return
         if path == "/api/v1/timer/controls":
             self.send_json({"allow_pause": STATE.pause_allowed, "allow_control_lock": STATE.control_lock_allowed, "recovered": False})
@@ -694,12 +741,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             v2 = STATE.hardware_v2
             capabilities = {
                 "api_version": "v1",
-                "max_duration_ms": MAX_DURATION_MS,
+                "max_duration_ms": STATE.max_duration_ms,
                 "hardware_model": "MagBound Smart Timer V2" if v2 else "MagBound Smart Timer V1",
                 "chip_family": "ESP32-C3" if v2 else "ESP8266",
                 "build_id": PREVIEW_BUILD_ID,
                 "request_content_types": ["application/x-www-form-urlencoded", "application/json"],
-                "features": {"pause": True, "adjust": True, "adjust_operation_id": True, "mutation_operation_id": True, "session_id": True, "session_precondition": True, "boot_precondition": True, "wifi_disconnect_diagnostics": True, "station_mac": True, "release_alias": True, "event_cursor": True, "mdns_discovery": True, "device_name": True, "identify_led": True, "emergency_input_status": True, "ap_configuration": True, "ap_wpa2": True, "wifi_async_scan": True, "sse": True, "sse_opt_in": False, "sse_ui_auto_connect": True, "bluetooth_low_energy": v2, "bluetooth_read_only": False, "bluetooth_control": v2, "bluetooth_authenticated_control": v2, "bluetooth_notifications": v2, "bluetooth_peer_discovery": False, "bluetooth_peer_control": False, "bluetooth_bonding": v2, "bluetooth_command_integrity": v2, "bluetooth_physical_pairing": v2, "bluetooth_event_notifications": v2, "bluetooth_event_replay": v2, "bluetooth_pairing_commit": v2, "bluetooth_identify": v2, "relay": v2, "relay_experimental": v2},
+                "features": {"pause": True, "adjust": True, "adjust_operation_id": True, "mutation_operation_id": True, "session_id": True, "session_precondition": True, "boot_precondition": True, "wifi_disconnect_diagnostics": True, "station_mac": True, "release_alias": True, "event_cursor": True, "mdns_discovery": True, "device_name": True, "identify_led": True, "emergency_input_status": True, "ap_configuration": True, "ap_wpa2": True, "wifi_async_scan": True, "sse": True, "sse_opt_in": False, "sse_ui_auto_connect": True, "bluetooth_low_energy": v2, "bluetooth_read_only": False, "bluetooth_control": v2, "bluetooth_authenticated_control": v2, "bluetooth_notifications": v2, "bluetooth_peer_discovery": False, "bluetooth_peer_control": False, "bluetooth_bonding": v2, "bluetooth_command_integrity": v2, "bluetooth_physical_pairing": v2, "bluetooth_event_notifications": v2, "bluetooth_event_replay": v2, "bluetooth_pairing_commit": v2, "bluetooth_identify": v2, "relay": v2, "relay_experimental": v2, "max_duration_setting": True},
                 "limits": {"ap_clients": 4, "sse_clients": STATE.sse_client_limit},
                 "sse": {"path": "/api/v1/events/stream", "default_enabled": True, "persistent": False, "rest_fallback": True},
                 "mutations": {"operation_id_max_length": 64, "deduplication_entries": 8, "scope": "current_boot", "boot_precondition_field": "if_boot_id", "session_precondition_field": "if_session_id"},
@@ -830,6 +877,13 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             self.send_error_json("Not found", 404, "not_found")
 
     def do_POST(self):
+        STATE.request_client = reported_client(self.headers.get("X-OST-Client"))
+        try:
+            self.handle_post()
+        finally:
+            STATE.request_client = ""
+
+    def handle_post(self):
         path = urlparse(self.path).path
         if path == "/api/v1/ota":
             self.send_error_json("OTA is disabled in the desktop preview", 403, "ota_not_armed")
@@ -846,7 +900,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 self.send_error_json("firmware updates require an open timer", 409, "timer_active")
             else:
                 values = self.read_form()
-                STATE.download = {"started": time.monotonic(), "version": values.get("release_version") or "1.0.0",
+                STATE.download = {"started": time.monotonic(), "version": values.get("release_version") or "1.1.0",
                                   "fail": values.get("release_version") == "9.9.9"}
                 self.send_json({"started": True}, 202)
             return
@@ -929,6 +983,59 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 STATE.scan_started_at = time.monotonic()
                 self.send_json({"state": "scanning", "retry_in_ms": 50, "networks": []}, 202)
                 return
+            if path == "/api/v1/ota/settings":
+                value = str(values.get("without_press", "")).lower()
+                if value not in {"true", "false", "1", "0"}:
+                    self.send_error_json("send without_press as a boolean", 400, "invalid_field")
+                    return
+                enable = value in {"true", "1"}
+                if enable and not STATE.ota_without_press:
+                    if STATE.state != "open":
+                        self.send_error_json("firmware settings require an open timer", 409, "timer_active")
+                        return
+                    if not STATE.ota_armed:
+                        self.send_error_json("press and release the Reset button within two seconds to arm OTA while open",
+                                             403, "ota_not_armed")
+                        return
+                    STATE.ota_armed = False
+                if enable != STATE.ota_without_press:
+                    STATE.ota_without_press = enable
+                    STATE.event("ota_without_press_changed", 1 if enable else 0)
+                STATE.state_revision += 1
+                self.send_json({"without_press": STATE.ota_without_press})
+                return
+            if path == "/api/v1/timer/limits":
+                # Mirrors routeTimerLimitsSet: open timer only; a raise needs
+                # the Reset press (never the without-press setting) and uses it up.
+                requested = str(values.get("max_duration_ms", ""))
+                if not requested.isdigit() or not 60000 <= int(requested) <= MAX_DURATION_MS:
+                    self.send_error_json("max_duration_ms must be between 60000 and 86400000", 400, "invalid_duration")
+                    return
+                requested = int(requested)
+                expected = str(values.get("if_max_duration_ms", ""))
+                if expected and not expected.isdigit():
+                    self.send_error_json("if_max_duration_ms must be an integer", 400, "invalid_duration")
+                    return
+                if STATE.state != "open":
+                    self.send_error_json("Timer limits can only be changed while the timer is open", 409, "timer_active")
+                    return
+                if expected and int(expected) != STATE.max_duration_ms:
+                    self.send_json({"error": "the maximum timer length has changed", "code": "max_duration_changed",
+                                    "state": STATE.state, "max_duration_ms": STATE.max_duration_ms}, 409)
+                    return
+                raising = requested > STATE.max_duration_ms
+                if raising and not STATE.ota_armed:
+                    self.send_error_json("briefly press Reset on the unlocked timer, then save", 403, "reset_press_required")
+                    return
+                if raising:
+                    STATE.ota_armed = False
+                if requested != STATE.max_duration_ms:
+                    STATE.max_duration_ms = requested
+                    STATE.event("max_duration_changed", requested)
+                STATE.max_duration_recovered = False
+                STATE.state_revision += 1
+                self.send_json(STATE.timer_limits())
+                return
             if path == "/api/v1/timer/controls":
                 if STATE.state != "open":
                     self.send_error_json("Session-control settings require an open timer", 409, "timer_active")
@@ -965,6 +1072,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     else:
                         minimum = int(values["min_ms"])
                         maximum = int(values["max_ms"])
+                        if maximum > STATE.max_duration_ms:
+                            raise ValueError("duration must be between 1 ms and the maximum timer length")
                         operation = ("start", minimum, maximum)
                         duration = random.randint(minimum, maximum)
                 elif path in {"/api/v1/timer/stop", "/api/v1/timer/release"}:
@@ -1047,7 +1156,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     if operation[1] > 0 and STATE.emergency_input_active:
                         self.send_error_json("Emergency input is active", 409, "emergency_input_active")
                         return
-                    if operation[1] > 0 and STATE.remaining_ms + operation[1] > MAX_DURATION_MS:
+                    if operation[1] > 0 and STATE.remaining_ms + operation[1] > STATE.max_duration_ms:
                         self.send_error_json("Maximum lock duration reached", 409, "maximum_duration_reached")
                         return
                     changed = operation[1] != 0
@@ -1115,6 +1224,13 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/v1/bluetooth/apps/label":
             return self.do_POST()
+        STATE.request_client = reported_client(self.headers.get("X-OST-Client"))
+        try:
+            self.handle_put(path)
+        finally:
+            STATE.request_client = ""
+
+    def handle_put(self, path):
         if path not in {"/api/v1/device/name", "/api/v1/wifi/ap"}:
             self.send_error_json("Not found", 404, "not_found")
             return
@@ -1160,6 +1276,18 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         print(f"{self.address_string()} - {message % args}")
 
 
+def serve_minified_copy():
+    """Point the preview at a minified copy of web/, as the firmware embeds it."""
+    global WEB_ROOT, MINIFIED_DIRECTORY
+    minify = runpy.run_path(str(PROJECT_ROOT / "scripts/build/web_minify.py"))["minify"]
+    MINIFIED_DIRECTORY = tempfile.TemporaryDirectory(prefix="ost-preview-")
+    target = Path(MINIFIED_DIRECTORY.name)
+    for source in sorted(WEB_ROOT.iterdir()):
+        if source.is_file():
+            (target / source.name).write_bytes(minify("web/" + source.name, source.read_bytes()))
+    WEB_ROOT = target
+
+
 def main():
     global STATE
     parser = ArgumentParser(description="Preview the Smart Timer web UI with mock device state")
@@ -1167,11 +1295,25 @@ def main():
     parser.add_argument("--v2", action="store_true", help="Preview V2 Bluetooth pairing, control, and diagnostics")
     parser.add_argument("--demo-download", action="store_true",
                         help="V2: simulate an on-device update download (release_version 9.9.9 fails)")
+    parser.add_argument("--demo-ota-armed", action="store_true",
+                        help="Start as if Reset had been pressed (uploads stay disabled)")
+    parser.add_argument("--demo-max-recovered", action="store_true",
+                        help="Start as if the saved maximum timer length could not be read (1 minute)")
+    parser.add_argument("--minified", action="store_true",
+                        default=os.environ.get("OST_PREVIEW_MINIFIED") == "1",
+                        help="Serve web/ as the firmware embeds it, minified (also OST_PREVIEW_MINIFIED=1)")
     args = parser.parse_args()
+    if args.minified:
+        serve_minified_copy()
     STATE = PreviewState(hardware_v2=args.v2)
     STATE.download_demo = args.v2 and args.demo_download
+    STATE.ota_armed = args.demo_ota_armed
+    if args.demo_max_recovered:
+        STATE.max_duration_ms = 60000
+        STATE.max_duration_recovered = True
     server = ThreadingHTTPServer(("127.0.0.1", args.port), PreviewHandler)
-    print(f"Smart Timer {'V2' if args.v2 else 'V1'} UI preview: http://127.0.0.1:{args.port}")
+    print(f"Smart Timer {'V2' if args.v2 else 'V1'} UI preview{' (minified)' if args.minified else ''}: "
+          f"http://127.0.0.1:{args.port}")
     print("Press Ctrl-C to stop. This mock does not validate firmware or hardware safety.")
     try:
         server.serve_forever()

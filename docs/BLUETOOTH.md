@@ -212,7 +212,8 @@ HTTP SSE slot. The [management extension](BLUETOOTH_MANAGEMENT.md) gives an
 authenticated app the same settings as the local HTTP API (Wi-Fi and AP setup,
 device name, restart, app approvals, Wi-Fi scan and firmware update), running the
 same firmware rules. Factory reset and physical pairing approval stay
-button-only, and firmware updates still require the physical Reset-button arm.
+button-only, and firmware updates still require the physical Reset-button arm
+unless the owner turned on **Update without pressing Reset** on the timer page.
 
 ## GATT characteristics
 
@@ -290,7 +291,7 @@ sizes.
 | 1 | 1 | Operation bitmap: bit 0 fixed start, 1 random start, 2 release, 3 pause, 4 resume, 5 adjust, 6 lock controls, 7 identify (`0xff`) |
 | 2 | 1 | Security/transport bitmap: bit 0 encrypted link, 1 bonding, 2 application authentication, 3 command MAC/counter, 4 status notify, 5 event notify/replay, 6 physical pairing plus commit, 7 authenticated system information (`0xff`) |
 | 3 | 1 | Inbound connection limit, `1` |
-| 4 | 4 | Maximum duration milliseconds |
+| 4 | 4 | Maximum duration milliseconds: the owner's maximum timer length (24 hours unless lowered). It can change while connected; read the characteristic again, or follow `max_duration_changed` events. Readable without pairing |
 | 8 | 4 | Periodic status interval milliseconds |
 | 12 | 4 | Physical pairing window milliseconds |
 | 16 | 1 | Command frame bytes, `32` |
@@ -519,7 +520,9 @@ connected, `15` Wi-Fi failed, `16` standalone/AP mode, `17` Wi-Fi
 disconnected, `18` DHCP timeout, `19` OTA started, `20` OTA succeeded, `21`
 OTA failed, `22` restart requested, `23` device renamed, `24` identify
 started, `25` AP configured, `26` Bluetooth pairing started, `27` Bluetooth
-pairing completed, and `28` Bluetooth pairing revoked. Unknown future values
+pairing completed, `28` Bluetooth pairing revoked, `29` share link expired,
+`30` "Update without pressing Reset" changed (value 1 on, 0 off) and `31`
+maximum timer length changed (value: the new limit). Unknown future values
 must be ignored rather than treated as another event.
 
 Status and event cursors are independent. Subscribed clients receive retained

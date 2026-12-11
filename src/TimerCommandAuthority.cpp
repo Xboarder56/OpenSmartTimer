@@ -173,7 +173,7 @@ TimerCommandOutcome TimerCommandAuthority::adjustTimer(int32_t deltaMs,
     return {TimerCommandResult::EmergencyInputActive, false};
   }
   if (deltaMs > 0 && static_cast<int64_t>(before.remainingMs) + deltaMs >
-                         Hardware::kMaximumDurationMs) {
+                         timer_.maximumDurationMs()) {
     return {TimerCommandResult::MaximumDurationReached, false};
   }
   if (deltaMs > 0 && maxHoldMs &&
@@ -187,15 +187,20 @@ TimerCommandOutcome TimerCommandAuthority::adjustTimer(int32_t deltaMs,
 }
 
 bool TimerCommandAuthority::validParameters(const TimerCommand& command,
-                                            TimerCommandResult& failure) {
+                                            TimerCommandResult& failure) const {
   constexpr int32_t kMaximum =
       static_cast<int32_t>(Hardware::kMaximumDurationMs);
+  // A start, fixed or random, may not exceed the owner's maximum timer
+  // length (at most the hardware ceiling). Adjustments keep the hardware
+  // bound here; lengthening past the owner's limit is refused in
+  // adjustTimer, and shortening never is.
+  const int32_t ownerMaximum = static_cast<int32_t>(timer_.maximumDurationMs());
   switch (command.op) {
     case TimerCommandOp::Start: {
       const bool randomRange = command.valueB != 0;
-      if (command.valueA <= 0 || command.valueA > kMaximum ||
+      if (command.valueA <= 0 || command.valueA > ownerMaximum ||
           (randomRange && (command.valueB < command.valueA ||
-                           command.valueB > kMaximum))) {
+                           command.valueB > ownerMaximum))) {
         failure = TimerCommandResult::InvalidDuration;
         return false;
       }

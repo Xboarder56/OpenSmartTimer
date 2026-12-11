@@ -1376,6 +1376,10 @@ function readableEventLabel(ev) {
     snapshot_changed: 'Timer updated' };
   if (ev.type === 'started') return ev.valueMs > 0 ? t('Session started · {duration}', { duration: formatMs(ev.valueMs) }) : t('Session started');
   if (ev.type === 'adjusted') return t('Adjusted {duration}', { duration: signed(ev.valueMs) });
+  if (ev.type === 'ota_without_press_changed') {
+    return t(ev.valueMs ? 'Update without pressing Reset turned on' : 'Update without pressing Reset turned off');
+  }
+  if (ev.type === 'max_duration_changed') return t('Maximum timer length set to {duration}', { duration: formatMs(ev.valueMs) });
   return t(labels[ev.type] || ev.type.replace(/_/g, ' '));
 }
 

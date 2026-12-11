@@ -46,12 +46,12 @@ void WebApplication::registerModernRoutes() {
     }
     if (randomDuration) {
       if (minimum == 0 || maximum < minimum ||
-          maximum > Hardware::kMaximumDurationMs) {
+          maximum > timer_.maximumDurationMs()) {
         sendError(400, "invalid random range", "invalid_random_range");
         return;
       }
-    } else if (duration == 0 || duration > Hardware::kMaximumDurationMs) {
-      sendError(400, "duration must be between 1 ms and 24 hours",
+    } else if (duration == 0 || duration > timer_.maximumDurationMs()) {
+      sendError(400, "duration must be between 1 ms and the maximum timer length",
                 "invalid_duration");
       return;
     }
@@ -196,6 +196,14 @@ void WebApplication::registerModernRoutes() {
 
   server_.on("/api/v1/ota/prepare", HTTP_POST,
              [this]() { handleOtaPrepare(); });
+  server_.on("/api/v1/ota/settings", HTTP_GET, [this]() {
+    if (allowRequest(false)) sendOtaSettings();
+  });
+  server_.on("/api/v1/ota/settings", HTTP_POST, [this]() { routeOtaSettingsSet(); });
+  server_.on("/api/v1/timer/limits", HTTP_GET, [this]() {
+    if (allowRequest(false)) sendTimerLimits();
+  });
+  server_.on("/api/v1/timer/limits", HTTP_POST, [this]() { routeTimerLimitsSet(); });
 
   registerOtaRoute("/api/v1/ota");
 #if defined(SMART_TIMER_HARDWARE_V2)
@@ -440,7 +448,7 @@ void WebApplication::sendTimerCommandError(const char* action,
       return;
     case TimerCommandResult::InvalidDuration:
       if (start) {
-        sendError(400, "duration must be between 1 ms and 24 hours",
+        sendError(400, "duration must be between 1 ms and the maximum timer length",
                   "invalid_duration");
       } else {
         sendError(400, "invalid adjustment", "invalid_adjustment");
@@ -534,6 +542,159 @@ void WebApplication::sendSessionControls() {
   body += settings.sessionControlsRecovered() ? "true" : "false";
   body += "}";
   sendJson(200, body);
+}
+
+void WebApplication::sendOtaSettings() {
+  sendJson(200, String("{\"without_press\":") + (otaWithoutPress() ? "true" : "false") + "}");
+}
+
+// Local owner setting: updates from the timer page or an approved Bluetooth app
+// without the Reset press (docs/API.md). Turning it on uses up a physical Reset
+// arm, so it cannot be switched on from the network alone. Turning it off needs
+// no press.
+// The setting itself is changed only here, not over Bluetooth or the relay.
+void WebApplication::routeOtaSettingsSet() {
+  if (!allowRequest(true)) {
+    return;
+  }
+  const String value = requestValue("without_press");
+  bool enable;
+  if (value == "true" || value == "1") enable = true;
+  else if (value == "false" || value == "0") enable = false;
+  else {
+    sendError(400, "send without_press as a boolean", "invalid_field");
+    return;
+  }
+  DeviceConfig& settings = network_.settings();
+  const bool wasWithoutPress = settings.updatesWithoutPress();
+  // Recent activity shows each change, including an "off" that applies until
+  // restart because it could not be saved.
+  const auto recordChange = [this, &settings, wasWithoutPress]() {
+    if (settings.updatesWithoutPress() != wasWithoutPress) {
+      timer_.recordEvent(TimerEventType::OtaWithoutPressChanged, millis(),
+                         settings.updatesWithoutPress() ? 1 : 0);
+    }
+  };
+  if (enable && !settings.updatesWithoutPress()) {
+    const uint32_t nowMs = millis();
+    if (!timer_.isOpen()) {
+      sendError(409, "firmware settings require an open timer", "timer_active");
+      return;
+    }
+    if (!otaArmed(nowMs)) {
+      sendError(403,
+                "press and release the Reset button within two seconds to arm OTA while open",
+                "ota_not_armed");
+      return;
+    }
+    if (!settings.setUpdatesWithoutPress(true)) {
+      sendError(503, "could not save settings; previous settings retained",
+                "storage_failed");
+      return;
+    }
+    // The press that approved this setting is used up.
+    otaArmedUntilMs_ = 0;
+    otaUnverifiedAllowed_ = false;
+  } else if (!enable && !settings.setUpdatesWithoutPress(false)) {
+    recordChange();
+    sendError(503, "turned off until restart, but could not be saved; try again",
+              "storage_failed");
+    return;
+  }
+  recordChange();
+  sendOtaSettings();
+}
+
+void WebApplication::sendTimerLimits() {
+  String body = "{\"max_duration_ms\":";
+  body += String(timer_.maximumDurationMs());
+  body += ",\"min_limit_ms\":";
+  body += String(kMinimumMaximumDurationMs);
+  body += ",\"ceiling_ms\":";
+  body += String(Hardware::kMaximumDurationMs);
+  body += ",\"recovered\":";
+  body += network_.settings().maxDurationRecovered() ? "true" : "false";
+  body += "}";
+  sendJson(200, body);
+}
+
+// The client's copy of the maximum is out of date: nothing changed, and the
+// reply carries the current value so it can ask again.
+void WebApplication::sendTimerLimitsConflict() {
+  String body = "{\"error\":\"the maximum timer length has changed\",\"code\":\"max_duration_changed\",\"state\":\"";
+  body += stateName(static_cast<uint8_t>(timer_.snapshot(millis()).state));
+  body += "\",\"max_duration_ms\":";
+  body += String(timer_.maximumDurationMs());
+  body += "}";
+  sendJson(409, body);
+}
+
+// Owner's maximum timer length (docs/API.md). It changes only while the timer
+// is open, so a running session keeps its time. Lowering needs no press;
+// raising needs the physical Reset arm (never the saved "Update without
+// pressing Reset" waiver). Local HTTP and Bluetooth management only; the
+// relay has no route here.
+void WebApplication::routeTimerLimitsSet() {
+  if (!allowRequest(true)) {
+    return;
+  }
+  uint32_t requested = 0;
+  if (!HttpRequestFields::unsignedInteger(requestValue("max_duration_ms").c_str(), requested) ||
+      requested < kMinimumMaximumDurationMs || requested > Hardware::kMaximumDurationMs) {
+    sendError(400, "max_duration_ms must be between 60000 and 86400000",
+              "invalid_duration");
+    return;
+  }
+  // Optional: the maximum the client last saw. A stale copy could turn a
+  // lower into a raise (or the reverse) without the matching confirmation.
+  const String expectedText = requestValue("if_max_duration_ms");
+  uint32_t expected = 0;
+  if (expectedText.length() != 0 &&
+      !HttpRequestFields::unsignedInteger(expectedText.c_str(), expected)) {
+    sendError(400, "if_max_duration_ms must be an integer", "invalid_duration");
+    return;
+  }
+  if (!timer_.isOpen()) {
+    sendError(409, "the maximum timer length changes only while the timer is open",
+              "timer_active");
+    return;
+  }
+  DeviceConfig& settings = network_.settings();
+  if (expectedText.length() != 0 && expected != settings.maxDurationMs()) {
+    sendTimerLimitsConflict();
+    return;
+  }
+  const uint32_t nowMs = millis();
+  const uint32_t previous = timer_.maximumDurationMs();
+  const bool raising = requested > settings.maxDurationMs();
+  if (raising && !otaArmed(nowMs)) {
+    sendError(403, "briefly press Reset on the unlocked timer, then save",
+              "reset_press_required");
+    return;
+  }
+  const bool saved = settings.setMaxDurationMs(requested);
+  // A failed lower still applies until restart; a failed raise does not.
+  timer_.setMaximumDurationMs(settings.maxDurationMs());
+  if (saved && raising) {
+    // A saved raise spends the Reset press that allowed it.
+    otaArmedUntilMs_ = 0;
+    otaUnverifiedAllowed_ = false;
+  }
+  if (timer_.maximumDurationMs() != previous) {
+    timer_.recordEvent(TimerEventType::MaxDurationChanged, nowMs,
+                       static_cast<int32_t>(timer_.maximumDurationMs()));
+  }
+  if (!saved) {
+    if (raising) {
+      sendError(503, "could not save settings; previous settings retained",
+                "storage_failed");
+    } else {
+      sendError(503, "lowered until restart, but could not be saved; try again",
+                "storage_failed");
+    }
+    return;
+  }
+  sendTimerLimits();
 }
 
 // Local owner setting. A session in progress keeps whatever pause or lock it

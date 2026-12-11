@@ -346,6 +346,18 @@
             <button id="mgmtRename" class="secondary" type="button">Save name &amp; restart</button>
           </div>
 
+          <h4>Maximum timer length</h4>
+          <p class="helper">The most time the countdown can hold, whether set from a page, app or share link. Adding time later and pausing can still keep the lock closed for longer. Change it only while unlocked; raising it needs a short Reset press.</p>
+          <p class="helper">Current maximum: <strong id="mgmtMaxDurationValue">—</strong></p>
+          <div class="relay-custom">
+            <label for="mgmtMaxHours">Hours<input id="mgmtMaxHours" type="number" inputmode="numeric" min="0" max="24" step="1" value="24"></label>
+            <label for="mgmtMaxMinutes">Minutes<input id="mgmtMaxMinutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
+          </div>
+          <div class="settings-actions">
+            <button id="mgmtMaxSave" class="secondary" type="button">Save maximum</button>
+          </div>
+          <p id="mgmtMaxMessage" class="update-status" role="status" aria-live="polite"></p>
+
           <h4>Approved devices</h4>
           <ul id="mgmtApps" class="mgmt-apps"></ul>
           <p id="mgmtPairCapacity" class="helper hidden">All three approvals are in use. Remove a device before pairing another.</p>

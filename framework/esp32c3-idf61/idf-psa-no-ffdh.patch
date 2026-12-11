@@ -1,0 +1,25 @@
+diff --git a/components/mbedtls/port/include/mbedtls/esp_config.h b/components/mbedtls/port/include/mbedtls/esp_config.h
+index bc30d700..614db939 100644
+--- a/components/mbedtls/port/include/mbedtls/esp_config.h
++++ b/components/mbedtls/port/include/mbedtls/esp_config.h
+@@ -3221,4 +3221,20 @@
+  * any function that is deprecated by mbedtls */
+ #define MBEDTLS_DEPRECATED_REMOVED
+ 
++/* OpenSmartTimer: no finite-field Diffie-Hellman without DHM. */
++#if !defined(CONFIG_MBEDTLS_DHM_C)
++#undef PSA_WANT_ALG_FFDH
++#undef PSA_WANT_DH_RFC7919_2048
++#undef PSA_WANT_DH_RFC7919_3072
++#undef PSA_WANT_DH_RFC7919_4096
++#undef PSA_WANT_DH_RFC7919_6144
++#undef PSA_WANT_DH_RFC7919_8192
++#undef PSA_WANT_KEY_TYPE_DH_PUBLIC_KEY
++#undef PSA_WANT_KEY_TYPE_DH_KEY_PAIR_BASIC
++#undef PSA_WANT_KEY_TYPE_DH_KEY_PAIR_IMPORT
++#undef PSA_WANT_KEY_TYPE_DH_KEY_PAIR_EXPORT
++#undef PSA_WANT_KEY_TYPE_DH_KEY_PAIR_GENERATE
++#undef PSA_WANT_KEY_TYPE_DH_KEY_PAIR_DERIVE
++#endif
++
+ #endif /* ESP_CONFIG_H */

@@ -39,6 +39,14 @@ BLUETOOTH_HEADER = (ROOT / "include/BluetoothApplication.h").read_text(encoding=
 BLE_MANAGEMENT_SOURCE = (ROOT / "src/BluetoothManagement.cpp").read_text(encoding="utf-8")
 BLE_MANAGEMENT_HEADER = (ROOT / "include/BleManagementProtocol.h").read_text(encoding="utf-8")
 WEB_MANAGEMENT_SOURCE = (ROOT / "src/WebManagement.cpp").read_text(encoding="utf-8")
+RELAY_SOURCE = "\n".join(path.read_text(encoding="utf-8") for path in sorted((ROOT / "src/relay").glob("*.cpp")))
+# Every firmware source and header, by path, for whole-tree call-site checks.
+FIRMWARE_SOURCES = {
+    path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8", errors="replace")
+    for folder in ("src", "include")
+    for path in sorted((ROOT / folder).rglob("*"))
+    if path.is_file()
+}
 BLE_CONTROL_SOURCE = (ROOT / "src/BleControlProtocol.cpp").read_text(encoding="utf-8")
 TIMER_AUTHORITY_SOURCE = (ROOT / "src/TimerCommandAuthority.cpp").read_text(encoding="utf-8")
 TIMER_AUTHORITY_HEADER = (ROOT / "include/TimerCommandAuthority.h").read_text(encoding="utf-8")
@@ -227,9 +235,43 @@ def verify_ble_management(application: str, management: str, protocol: str,
         require(bound in protocol, f"management frame bound missing: {bound}")
     begin = method_body(web_management, "WebApplication::routeBluetoothOtaBegin")
     for gate in ("bluetoothOtaActive_ || otaQuietActive(nowMs)", "!timer_.isOpen()",
-                 "network_.scanInProgress()", "!otaArmed(nowMs)", "parseOtaMetadata(",
-                 "otaArmedUntilMs_ = 0", "otaBeginImage(nowMs)"):
+                 "network_.scanInProgress()", "!otaPermitted(nowMs)", "parseOtaMetadata(",
+                 "otaArmedUntilMs_ = 0", "otaBeginImage(nowMs)",
+                 "const bool unverifiedAllowed = otaUnverifiedPermitted(nowMs);"):
         require(gate in begin, f"BLE OTA admission safeguard missing: {gate}")
+    # An update needs the physical arm or the owner's saved setting, and that
+    # setting can only be turned on with the physical arm.
+    require(method_body(web, "WebApplication::otaPermitted").split() ==
+            "return otaArmed(nowMs) || (otaWithoutPress() && otaWaiverReachable());".split(),
+            "OTA admission must be the physical arm or the owner's saved setting only")
+    require(method_body(web, "WebApplication::otaUnverifiedPermitted").split() ==
+            "return otaUnverifiedAllowed(nowMs) || (otaWithoutPress() && otaWaiverReachable());".split(),
+            "unrecognized firmware must need the second press or the owner's saved setting")
+    require("const bool unverifiedAllowed = otaUnverifiedPermitted(nowMs);"
+            in method_body(web, "WebApplication::handleOtaUpload"),
+            "HTTP uploads must use the unrecognized-firmware rule")
+    for route in ("WebApplication::handleOtaPrepare", "WebApplication::routeOtaDownload"):
+        require("if (!otaPermitted(nowMs)) {" in method_body(web, route),
+                f"OTA admission safeguard missing in {route}")
+    reachable = method_body(web, "WebApplication::otaWaiverReachable")
+    require(all(gate in reachable for gate in (
+        "HttpRequestFields::localHost(headerText(\"Host\").c_str())", "\"cross-site\"",
+        "!requestFromAccessPoint() || network_.accessPointStartedSecured()")),
+        "updates without the Reset press must refuse rebinding, cross-site and open-AP requests")
+    # On V1 an absent header's c_str() can still hold the previous request's
+    # Host; the waiver's Host check must read it through its length.
+    require(method_body(web, "WebApplication::headerText").split() ==
+            "return server_.header(name);".split() and
+            "String headerText(const char* name) const;" in WEB_HEADER,
+            "request headers must be read as a String copy (stale Host on V1)")
+    settings = method_body(web, "WebApplication::routeOtaSettingsSet")
+    require("!timer_.isOpen()" in settings and "!otaArmed(nowMs)" in settings and
+            settings.index("!otaArmed(nowMs)") < settings.index("setUpdatesWithoutPress(true)"),
+            "turning on updates without the Reset press must need an open timer and the physical arm")
+    require(web.count("setUpdatesWithoutPress(true)") == 1 and "otaArmedUntilMs_ = 0;" in settings and
+            settings.index("setUpdatesWithoutPress(true)") < settings.index("otaArmedUntilMs_ = 0;") and
+            "otaUnverifiedAllowed_ = false;" in settings,
+            "turning on updates without the Reset press must use up the press, in one place only")
     require("otaAcceptBytes(data, length)" in method_body(web_management, "WebApplication::manageOtaChunk")
             and "otaCompleteImage();" in method_body(web_management, "WebApplication::routeBluetoothOtaFinish")
             and "otaAbortImage();" in method_body(web_management, "WebApplication::routeBluetoothOtaAbort"),
@@ -240,6 +282,92 @@ def verify_ble_management(application: str, management: str, protocol: str,
             upload.index("if (httpOtaRejectedDuringBluetooth_)") < upload.index("otaResetUploadState();") and
             complete.index("if (httpOtaRejectedDuringBluetooth_)") < complete.index("if (!otaAllowed_"),
             "HTTP uploads must not reset or finalize an active BLE OTA")
+
+
+# Where the owner's maximum timer length may be changed: its definitions,
+# setup() applying the saved value at boot, and the one local route (which
+# Bluetooth management reaches through manage()). Nothing else, anywhere in
+# src/ or include/, may call either setter.
+# Every mention by name (calls, declarations, member pointers), per file:
+# (setMaxDurationMs, setMaximumDurationMs, createMaxDurationRecord).
+TIMER_LIMIT_NAMES = ("setMaxDurationMs", "setMaximumDurationMs", "createMaxDurationRecord")
+TIMER_LIMIT_CALLS = {
+    "include/DeviceConfig.h": (1, 0, 1),
+    "src/DeviceConfig.cpp": (1, 0, 5),
+    "include/TimerController.h": (0, 1, 0),
+    "src/TimerController.cpp": (0, 1, 0),
+    "src/main.cpp": (0, 1, 0),
+    "src/WebApi.cpp": (1, 1, 0),
+}
+TIMER_LIMIT_OPEN_CHECK = (
+    "  if (!timer_.isOpen()) {\n"
+    '    sendError(409, "the maximum timer length changes only while the timer is open",\n'
+    '              "timer_active");\n'
+    "    return;\n"
+    "  }\n")
+TIMER_LIMIT_STALE_CHECK = (
+    "  if (expectedText.length() != 0 && expected != settings.maxDurationMs()) {\n"
+    "    sendTimerLimitsConflict();\n"
+    "    return;\n"
+    "  }\n")
+TIMER_LIMIT_RAISING = "\n  const bool raising = requested > settings.maxDurationMs();\n"
+TIMER_LIMIT_ARM_CHECK = (
+    "  if (raising && !otaArmed(nowMs)) {\n"
+    '    sendError(403, "briefly press Reset on the unlocked timer, then save",\n'
+    '              "reset_press_required");\n'
+    "    return;\n"
+    "  }\n")
+
+
+def verify_timer_limits(web: str, relay: str, ble_management: str,
+                        sources: dict[str, str]) -> None:
+    # The owner's maximum timer length: only while open, lowering freely,
+    # raising only with the physical Reset arm (never the saved waiver), and
+    # never through the relay.
+    for path, text in sources.items():
+        calls = tuple(len(re.findall(rf"\b{name}\b", text)) for name in TIMER_LIMIT_NAMES)
+        require(calls == TIMER_LIMIT_CALLS.get(path, (0, 0, 0)),
+                f"the maximum timer length may not be changed from {path}")
+    setup = re.search(r"^void setup\(\) \{(.*?)^\}", sources["src/main.cpp"], re.MULTILINE | re.DOTALL)
+    require(setup is not None and "timerController.setMaximumDurationMs(deviceConfig.maxDurationMs());" in setup.group(1),
+            "setup() must apply the saved maximum timer length")
+    limits = method_body(web, "WebApplication::routeTimerLimitsSet")
+    save = limits.find("settings.setMaxDurationMs(")
+    require(save != -1 and web.count("setMaxDurationMs(") == 1 and
+            web.count("setMaximumDurationMs(") == 1,
+            "the maximum timer length must be saved in one place only")
+    # Exact lines and blocks: each refusal returns, and in this order.
+    opened = limits.find(TIMER_LIMIT_OPEN_CHECK)
+    stale = limits.find(TIMER_LIMIT_STALE_CHECK)
+    raising = limits.find(TIMER_LIMIT_RAISING)
+    armed = limits.find(TIMER_LIMIT_ARM_CHECK)
+    require(limits.count(TIMER_LIMIT_OPEN_CHECK) == 1 and limits.count(TIMER_LIMIT_ARM_CHECK) == 1 and
+            limits.count(TIMER_LIMIT_RAISING) == 1 and limits.count(TIMER_LIMIT_STALE_CHECK) == 1 and
+            limits.count("bool raising") == 1 and limits.count("raising =") == 1,
+            "the maximum timer length checks must stay exactly as reviewed")
+    require(-1 < opened < stale < raising < armed < save,
+            "raising the maximum timer length must need an open timer, a current copy and the physical arm")
+    require("otaPermitted" not in limits and "otaWithoutPress" not in limits and
+            "updatesWithoutPress" not in limits,
+            "the saved update waiver must not replace the press for a raise")
+    spend = limits.find("if (saved && raising) {")
+    require(-1 < save < spend and
+            limits.count("otaArmedUntilMs_ = 0;") == 1 and
+            spend < limits.find("otaArmedUntilMs_ = 0;") and
+            limits.count("otaUnverifiedAllowed_ = false;") == 1 and
+            spend < limits.find("otaUnverifiedAllowed_ = false;"),
+            "a saved raise of the maximum timer length must use up the press, after the save")
+    require("timer_.setMaximumDurationMs(settings.maxDurationMs());" in limits,
+            "the timer must follow the saved maximum timer length")
+    # Bluetooth management reaches the same route, and only it.
+    require(web.count("routeTimerLimitsSet();") == 2 and
+            "case ManagementRoute::TimerLimitsSet: routeTimerLimitsSet(); break;" in web and
+            'server_.on("/api/v1/timer/limits", HTTP_POST, [this]() { routeTimerLimitsSet(); });' in web and
+            'case Route::TimerLimitsSet: return {"/api/v1/timer/limits", false};' in web and
+            "case Opcode::TimerLimitsSet: route = Route::TimerLimitsSet; return true;" in ble_management,
+            "Bluetooth and HTTP must change the maximum timer length through the one route")
+    require(not re.search(r"setMaxDurationMs|setMaximumDurationMs|timer/limits", relay),
+            "the relay must not change the maximum timer length")
 
 
 def verify_shared_source() -> None:
@@ -507,6 +635,7 @@ def main() -> int:
     verify_v1(v1_image)
     verify_v2(v2_image)
     verify_shared_source()
+    verify_timer_limits(WEB_SOURCE, RELAY_SOURCE, BLE_MANAGEMENT_SOURCE, FIRMWARE_SOURCES)
     print("dual-target release verification passed")
     describe("V1", v1_image, V1_MARKER, V1_MAXIMUM_IMAGE_SIZE)
     describe("V2", v2_image, V2_MARKER, V2_MAXIMUM_IMAGE_SIZE)

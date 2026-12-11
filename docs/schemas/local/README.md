@@ -23,6 +23,8 @@ and are referenced with `$ref`.
 | [`timer-mutation-response.schema.json`](timer-mutation-response.schema.json) | Response of every timer mutation under `POST /api/v1/timer/*` |
 | [`timer-controls.schema.json`](timer-controls.schema.json) | `GET` and `POST /api/v1/timer/controls` |
 | [`timer-controls-request.schema.json`](timer-controls-request.schema.json) | `POST /api/v1/timer/controls` (request) |
+| [`timer-limits.schema.json`](timer-limits.schema.json) | `GET` and `POST /api/v1/timer/limits` |
+| [`timer-limits-request.schema.json`](timer-limits-request.schema.json) | `POST /api/v1/timer/limits` (request) |
 | [`wifi-scan-response.schema.json`](wifi-scan-response.schema.json) | `GET`/`POST /api/v1/wifi/scan` |
 | [`wifi-status.schema.json`](wifi-status.schema.json) | `GET /api/v1/wifi/status` |
 | [`wifi-ap.schema.json`](wifi-ap.schema.json) | `GET /api/v1/wifi/ap` |
@@ -42,6 +44,8 @@ and are referenced with `$ref`.
 | [`capabilities.schema.json`](capabilities.schema.json) | `GET /api/v1/capabilities` |
 | [`ota-prepare-request.schema.json`](ota-prepare-request.schema.json) | `POST /api/v1/ota/prepare` (request) |
 | [`ota-prepare-response.schema.json`](ota-prepare-response.schema.json) | `POST /api/v1/ota/prepare` (response) |
+| [`ota-settings.schema.json`](ota-settings.schema.json) | `GET` and `POST /api/v1/ota/settings` |
+| [`ota-settings-request.schema.json`](ota-settings-request.schema.json) | `POST /api/v1/ota/settings` (request) |
 | [`ota-download-request.schema.json`](ota-download-request.schema.json) | `POST /api/v1/ota/download` (request, V2) |
 | [`ota-download-response.schema.json`](ota-download-response.schema.json) | `POST /api/v1/ota/download` (response, V2) |
 
