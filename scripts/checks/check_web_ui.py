@@ -72,11 +72,12 @@ def main():
     if missing_links:
         errors.append(f"required embedded assets not linked: {', '.join(missing_links)}")
 
-    # When sealed, both adjustment rails are hidden. Keep the timer explicitly
-    # anchored in the middle track instead of allowing grid auto-placement to
-    # move and resize it into the first track.
-    if not re.search(r"\.timer-center\s*\{[^}]*grid-column:\s*2[;}]", css):
-        errors.append("timer center is not anchored to the desktop middle grid column")
+    # One adjust card below the dial's controls: deduct above add, each row
+    # ascending, so nothing depends on the old side rails.
+    adjust_order = re.findall(r'data-adjust="(-?[0-9]+)"', html)
+    if ('class="adjust-card' not in html or "control-rail" in html or
+            adjust_order != ["-60000", "-300000", "-1800000", "-3600000", "60000", "300000", "1800000", "3600000"]):
+        errors.append("time adjustment is not one ascending card with deduct above add")
 
     for feature, snippet in {
         "jittered status polling": "Math.random() * 451",
@@ -141,12 +142,15 @@ def main():
         errors.append("Reset can retain a touch-hover/focus highlight")
     if "margin: 9px 0 -11px" in css or html.index('id="durationGestureHint"') < html.index('id="randomFields"'):
         errors.append("duration gesture hint can overlap the random range fields")
-    if 'id="durationLimitBanner"' not in html or "maximum_duration_reached" not in js:
-        errors.append("maximum-duration warning banner is missing")
+    # The maximum is stated before it is reached; a refusal is one inline line.
+    if ('id="durationLimitBanner"' in html or html.count("data-max-note") != 2 or
+            "maximum_duration_reached" not in js or "estimatedRemaining() + delta > maxDurationMs()" not in js):
+        errors.append("maximum timer length is not stated up front with an inline refusal")
     if 'id="deviceMac"' not in html or "next.station_mac" not in js:
         errors.append("station MAC is missing from device information")
-    if 'id="connectionShortcut"' not in html or "$('networkSection').scrollIntoView" not in js:
-        errors.append("connection status does not open Network setup")
+    if ('id="connectionShortcut"' not in html or 'id="networkSection"' not in html or
+            "openSettingsSection(event.currentTarget, 'networkSection')" not in js or "$(id).open = true;" not in js):
+        errors.append("connection status does not open the Network section")
     if "On-device control" in html:
         errors.append("redundant on-device status label remains visible")
     if '<span class="range-arrow" aria-hidden="true">—</span>' not in html:

@@ -13,6 +13,10 @@ webkit pages_browser.cjs
 chromium appearance_browser.cjs
 chromium timer_status_browser.cjs
 webkit timer_status_browser.cjs
+chromium timer_release_browser.cjs
+webkit timer_release_browser.cjs
+chromium timer_drawer_browser.cjs
+webkit timer_drawer_browser.cjs
 chromium setup_approval_browser.cjs
 chromium watch_reconnect_browser.cjs
 webkit watch_reconnect_browser.cjs

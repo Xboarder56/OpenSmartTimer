@@ -1123,7 +1123,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     if STATE.state == "open":
                         changed = False
                     elif STATE.sealed:
-                        self.send_error_json("Controls are sealed", 409, "release_not_allowed")
+                        self.send_error_json("release is not allowed in the current state", 409, "release_not_allowed")
                         return
                     else:
                         STATE.open()

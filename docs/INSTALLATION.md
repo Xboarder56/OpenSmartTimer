@@ -38,7 +38,7 @@ publisher metadata as described in [GitHub updates](GITHUB_UPDATES.md).
 4. Open **Device settings → Firmware**. It shows **Ready to update** while OTA is armed. Under **Install from a file**, select the release `.bin`.
 5. Confirm the filename and version, then start the upload. The browser checks size and CRC32 before sending it.
 6. Keep power connected while the image uploads, validates, copies, and restarts.
-7. Reconnect to the timer and confirm **Installed version** in the Firmware section.
+7. Reconnect to the timer and confirm the version shown beside **Firmware** in Device settings.
 
 An update preserves supported network, device-name and Bluetooth settings. The
 retained vendor filesystem is also left untouched. For browser-assisted signed

@@ -97,12 +97,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .connection-warning strong { display: block; color: var(--red); font-size: 14px; }
 .connection-warning p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .connection-warning button { flex: 0 0 auto; min-height: 38px; padding: 0 16px; }
+.connection-warning.caution { border-color: rgba(247, 199, 107, .45); background: rgba(247, 199, 107, .08); }
+.connection-warning.caution strong { color: var(--amber); }
 .icon-button { display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 0; color: var(--muted); background: rgba(255, 255, 255, .035); }
 .icon-button:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); background: var(--purple-soft); }
 .icon-button svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .status-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; min-height: 44px; margin-top: 16px; padding: 0; }
-.status-primary, .status-secondary { display: flex; align-items: center; gap: 10px; }
+.status-primary { display: flex; align-items: center; gap: 10px; }
 .status-primary { flex-wrap: wrap; flex: 1 1 180px; min-width: 0; font-size: 12px; font-weight: 500; }
 .status-primary > span:last-child { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .status-primary > span:last-child:empty { display: none; }
@@ -123,7 +125,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .shared-kicker { display: none; }
 /* Share mode: a partner link is live. Local controls are tucked away (not
    removed); Unlock now stays visible unless controls are locked. */
-html.shared-view:not(.local-expanded) .control-rail,
+html.shared-view:not(.local-expanded) .adjust-card,
 html.shared-view:not(.local-expanded) #setupControls,
 html.shared-view:not(.local-expanded) #fixedDuration,
 html.shared-view:not(.local-expanded) #randomFields,
@@ -139,9 +141,6 @@ html.shared-view:not(.local-expanded) #stopButton { grid-column: 1 / -1; width: 
 .badge.relay.stale { color: var(--red); background: rgba(255, 107, 129, .12); }
 .badge.sealed { color: var(--selected-text, #f1dcff); border: 1px solid rgba(var(--accent-bright-rgb, 192, 132, 252), .27); background: rgba(var(--accent-rgb, 168, 85, 247), .2); }
 .badge.emergency { color: #ffd9df; border: 1px solid rgba(255, 107, 129, .3); background: rgba(255, 107, 129, .13); }
-.status-secondary { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.local-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--purple-bright); box-shadow: 0 0 10px rgba(var(--accent-bright-rgb, 192, 132, 252), .65); }
-.status-divider { width: 1px; height: 12px; background: var(--line); }
 .onboarding-banner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 15px; margin-top: 13px; border: 1px solid rgba(var(--accent-bright-rgb, 192, 132, 252), .24); border-radius: 15px; padding: 14px 16px; background: linear-gradient(120deg, rgba(var(--accent-rgb, 168, 85, 247), .13), rgba(var(--panel-rgb, 18, 16, 25), .82)); box-shadow: 0 14px 35px rgba(0, 0, 0, .14); }
 .onboarding-icon { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid rgba(var(--accent-bright-rgb, 192, 132, 252), .3); border-radius: 11px; color: var(--purple-bright); background: rgba(var(--accent-rgb, 168, 85, 247), .1); font-size: 24px; }
 .onboarding-icon svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -154,16 +153,13 @@ html.shared-view:not(.local-expanded) #stopButton { grid-column: 1 / -1; width: 
 .recovery-banner .onboarding-icon { border-color: rgba(247, 199, 107, .35); color: var(--amber); background: rgba(247, 199, 107, .09); font-size: 16px; font-weight: 900; }
 .ota-unverified-banner { border-color: rgba(255, 107, 129, .42); background: linear-gradient(120deg, rgba(255, 107, 129, .17), rgba(var(--panel-rgb, 18, 16, 25), .9)); }
 .ota-unverified-banner .onboarding-icon { border-color: rgba(255, 107, 129, .5); color: #ffd9df; background: rgba(255, 107, 129, .13); font-size: 17px; font-weight: 900; }
-.duration-limit-banner { border-color: rgba(255, 107, 129, .42); background: linear-gradient(120deg, rgba(255, 107, 129, .17), rgba(var(--panel-rgb, 18, 16, 25), .9)); }
-.duration-limit-banner .onboarding-icon { border-color: rgba(255, 107, 129, .5); color: #ffd9df; background: rgba(255, 107, 129, .13); font-size: 17px; font-weight: 900; }
 
-.timer-workspace { display: grid; grid-template-columns: minmax(150px, .62fr) minmax(390px, 1.45fr) minmax(150px, .62fr); gap: clamp(18px, 3.4vw, 48px); align-items: center; min-height: 610px; padding: 36px 0 26px; }
-html[data-state="open"] .timer-workspace { grid-template-columns: 1fr; gap: 0; }
-html[data-state="open"] .timer-center { grid-column: 1; }
-.timer-center { display: flex; min-width: 0; grid-column: 2; flex-direction: column; align-items: center; margin: 0; }
+.timer-center { display: flex; min-width: 0; flex-direction: column; align-items: center; margin: 0; }
 .timer-dial { --progress: 0deg; position: relative; width: min(100%, 425px); aspect-ratio: 1; isolation: isolate; }
 .dial-progress { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from -90deg, var(--purple-bright) 0 var(--progress), var(--dial-track, #28222e) var(--progress) 360deg); box-shadow: 0 0 0 1px rgba(255, 255, 255, .055), 0 0 75px rgba(var(--accent-rgb, 168, 85, 247), .07); transition: background .35s linear, filter .4s ease; }
 .dial-progress::before { position: absolute; inset: 9px; border-radius: inherit; content: ""; background: var(--bg); }
+/* A stale status dims the ring. */
+.timer-dial.stale .dial-progress, .timer-dial.stale.active .dial-progress { opacity: .4; filter: none; }
 .timer-dial.active .dial-progress { filter: drop-shadow(0 0 13px rgba(var(--accent-rgb, 168, 85, 247), .32)); }
 .dial-ticks { position: absolute; inset: 20px; z-index: 2; border-radius: 50%; pointer-events: none; }
 .dial-ticks i { position: absolute; top: 0; left: 50%; width: 2px; height: 9px; border-radius: 2px; background: rgba(255, 255, 255, .22); transform-origin: 1px calc((min(100vw, 425px) - 40px) / 2); }
@@ -202,6 +198,16 @@ html[data-state="open"] .timer-center { grid-column: 1; }
 .clock { position: relative; z-index: 1; font-variant-numeric: tabular-nums; font-size: clamp(50px, 7.1vw, 71px); font-weight: 620; letter-spacing: -.065em; line-height: 1; text-shadow: 0 0 30px rgba(var(--accent-rgb, 168, 85, 247), .14); }
 .completion-time { position: relative; z-index: 1; min-height: 16px; margin: 11px 0 -9px; color: var(--purple-bright); font-size: 11px; font-weight: 750; letter-spacing: .04em; }
 .safety-note { position: relative; z-index: 1; width: 76%; min-height: 32px; margin: 24px 0 0; color: var(--muted); font-size: 11px; font-weight: 550; line-height: 1.55; text-align: center; }
+
+/* Timer page: the dial with its controls, then one card to deduct or add time. */
+.embedded-ui .timer-workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(548px, auto); align-items: center; gap: 14px; padding: 36px 0 26px; }
+.adjust-card { display: grid; width: min(100%, 480px); gap: 8px; justify-self: center; border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: rgba(var(--panel-rgb, 18, 16, 25), .76); }
+.adjust-card .setup-label { text-align: center; }
+.adjust-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.adjust-row + .setup-label { margin-top: 6px; }
+.adjust-row .adjust-button { min-height: 44px; gap: 2px; padding: 0 2px; white-space: nowrap; box-shadow: none; }
+.adjust-row .adjust-button span { font-size: 15px; }
+.limit-note { margin: 2px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
 
 .setup-panel { width: min(100%, 520px); margin-top: 24px; border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: rgba(var(--panel-rgb, 18, 16, 25), .76); box-shadow: 0 18px 48px rgba(0, 0, 0, .16); }
 .preset-section { display: grid; justify-items: center; gap: 9px; }
@@ -253,9 +259,6 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .confirm-lock::before { position: absolute; width: 9px; height: 8px; top: -9px; left: 3.5px; border: 1.5px solid var(--purple-bright); border-bottom: 0; border-radius: 7px 7px 0 0; content: ""; }
 .form-error { min-height: 20px; margin: 11px 0 0; color: var(--red); font-size: 12px; text-align: center; }
 
-.control-rail { min-width: 0; }
-.rail-group { display: flex; flex-direction: column; gap: 10px; }
-.rail-caption { margin-bottom: 3px; color: var(--muted); font-size: 10px; font-weight: 850; letter-spacing: .16em; text-align: center; text-transform: uppercase; }
 .adjust-button { width: 100%; min-height: 49px; border: 1px solid var(--line); background: linear-gradient(145deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .022)); box-shadow: 0 10px 25px rgba(0, 0, 0, .13); }
 .reset-icon { position: relative; display: inline-block; flex: 0 0 auto; width: 14px; height: 14px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; color: var(--muted); }
 .reset-icon::after { position: absolute; top: -2px; right: -2px; width: 5px; height: 5px; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; content: ""; transform: rotate(18deg); }
@@ -306,6 +309,22 @@ dt { color: var(--muted); font-size: 12px; }
 dd { max-width: 64%; overflow: hidden; margin: 0; font-size: 12px; font-weight: 650; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 #panelDeviceAddress { overflow-wrap: anywhere; white-space: normal; }
 .settings-section { margin-top: 14px; padding: 18px; }
+/* Settings: four groups of rows that open in place and show their current value. */
+.settings-group { margin: 24px 2px 0; color: var(--muted); font-size: 10px; font-weight: 850; letter-spacing: .15em; text-transform: uppercase; }
+.settings-scroll > .settings-group:first-child, .settings-scroll > .hidden + .settings-group { margin-top: 0; }
+.settings-group + .settings-section { margin-top: 10px; }
+.settings-scroll > .mode-callout { margin: 0 0 18px; }
+.settings-status { margin-bottom: 0; padding-top: 8px; padding-bottom: 8px; }
+.settings-status div { border-top: 0; }
+.embedded-ui .settings-section > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: -18px; padding: 0 18px; cursor: pointer; list-style: none; }
+.embedded-ui .settings-section > summary::-webkit-details-marker { display: none; }
+.embedded-ui .settings-section > summary::after { margin-left: auto; color: var(--muted); content: "\203A"; font-size: 18px; transition: transform .18s ease; }
+.embedded-ui .settings-section[open] > summary { margin-bottom: 4px; }
+.embedded-ui .settings-section[open] > summary::after { transform: rotate(90deg); }
+.embedded-ui .settings-section > summary h3 { flex: 1 0 auto; margin: 0; }
+.summary-value { overflow: hidden; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.section-refresh { display: block; margin-left: auto; }
+.embedded-ui .appearance-section .palette-options { margin-top: 0; }
 .settings-section .field-label { display: block; margin-top: 13px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .settings-section .mode-switch { display: flex; margin-top: 0; color: var(--text); font-size: inherit; font-weight: inherit; }
 .settings-section .mode-switch input { position: absolute; width: 1px; height: 1px; min-height: 1px; margin: 0; border: 0; padding: 0; opacity: 0; }
@@ -325,6 +344,25 @@ dd { max-width: 64%; overflow: hidden; margin: 0; font-size: 12px; font-weight: 
 .mode-callout { display: grid; gap: 5px; margin-top: 11px; border: 1px solid rgba(247, 199, 107, .22); border-radius: 10px; padding: 11px; background: rgba(247, 199, 107, .055); }
 .mode-callout strong { color: #f4dfb5; font-size: 12px; }
 .mode-callout span { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.mode-callout:has(> .drawer-unlock:not(.hidden)) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.drawer-unlock { min-height: 38px; padding: 0 14px; white-space: nowrap; }
+/* The session line (with the drawer's Unlock now) stays at the top of the drawer while it scrolls. */
+.settings-scroll > #settingsLockedNote { position: sticky; top: -22px; z-index: 2; margin: -22px -22px 18px; border-width: 0 0 1px; border-radius: 0; padding: 12px 22px; background: linear-gradient(rgba(247, 199, 107, .07), rgba(247, 199, 107, .07)), var(--drawer-bg, #100d15); }
+html[data-theme="light"] .settings-scroll > #settingsLockedNote { background: linear-gradient(rgba(247, 199, 107, .12), rgba(247, 199, 107, .12)), var(--drawer-light, #faf7fc); }
+.drawer-error { grid-column: 1 / -1; min-height: 0; margin: 0; text-align: start; }
+.drawer-error:empty, .drawer-docked .drawer-error { display: none; }
+.awaiting-status [data-open-only] { display: none !important; }
+/* No status yet: a small dial keeps the connection card and Unlock now on the first screen. */
+.timer-workspace.awaiting-status .timer-dial { width: min(100%, 168px); }
+.timer-workspace.awaiting-status .dial-face { inset: 16px; }
+.timer-workspace.awaiting-status .safety-note { width: 86%; margin: 0; }
+@media (min-width: 1240px) {
+  .drawer-docked .drawer-unlock { display: none; }
+  .drawer-docked .settings-backdrop { pointer-events: none; background: none; backdrop-filter: none; }
+  .drawer-docked .settings-panel { width: min(420px, calc(50vw - 256px)); }
+  /* Docked: the page makes room for the drawer, so it covers no control. */
+  .drawer-docked .shell { width: min(1180px, calc(100% - 36px - min(420px, calc(50vw - 256px)))); margin-left: max(18px, calc((100% - min(420px, calc(50vw - 256px)) - 1180px) / 2)); margin-right: 0; }
+}
 .mode-callout .text-button { justify-self: start; min-height: 34px; margin: 1px 0 -5px; }
 #apModeFields, #wifiModeFields { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 13px; }
 .network-scan-heading { align-items: flex-start; }
@@ -353,7 +391,6 @@ dd { max-width: 64%; overflow: hidden; margin: 0; font-size: 12px; font-weight: 
 .file-field input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .file-field span { display: block; overflow: hidden; margin-top: 8px; border: 1px dashed rgba(var(--accent-bright-rgb, 192, 132, 252), .26); border-radius: 9px; padding: 12px; color: var(--muted); background: rgba(var(--accent-rgb, 168, 85, 247), .035); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .file-field input:focus-visible + span { outline: 2px solid var(--purple-bright); outline-offset: 2px; }
-.update-facts { margin-top: 12px; }
 .update-arm { position: relative; display: grid; gap: 2px; margin-top: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 10px 30px; }
 .update-arm::before, .update-status::before { content: ""; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 .update-arm::before { position: absolute; top: 16px; left: 12px; }
@@ -401,9 +438,7 @@ dd { max-width: 64%; overflow: hidden; margin: 0; font-size: 12px; font-weight: 
 .bluetooth-actions button { width: 100%; min-height: 44px; }
 .bluetooth-toggle { min-height: 44px; border: 1px solid var(--line); }
 .bluetooth-toggle:has(input:disabled) { cursor: not-allowed; opacity: .45; }
-.bluetooth-pairing-note { margin: 9px 2px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .bluetooth-actions button.cancel-pairing { color: #ffdce2; border-color: rgba(255, 107, 129, .3); background: rgba(255, 107, 129, .08); }
-.bluetooth-control-actions { margin-top: 11px; }
 .bluetooth-revoke { width: 100%; margin-top: 8px; color: var(--red); }
 .bluetooth-advanced { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .bluetooth-advanced summary { min-height: 44px; padding: 14px 2px; color: var(--purple-bright); cursor: pointer; font-size: 11px; font-weight: 750; }
@@ -485,6 +520,7 @@ dd { max-width: 64%; overflow: hidden; margin: 0; font-size: 12px; font-weight: 
 html[data-theme="light"] .release-notes { background: rgba(255, 255, 255, .6); }
 .confirm-dialog { max-height: calc(100dvh - 28px); overflow-y: auto; }
 .confirm-actions { display: grid; grid-template-columns: 1fr 1.35fr; gap: 9px; margin-top: 21px; }
+.confirm-actions button { padding-right: 6px; padding-left: 6px; white-space: nowrap; }
 .confirm-warning { display: grid; width: 30px; height: 30px; margin: 5px 0 18px; place-items: center; border: 1px solid rgba(247, 199, 107, .5); border-radius: 50%; color: var(--amber); font-weight: 900; }
 .confirm-warning::after { content: "!"; }
 .reconnect-backdrop { position: fixed; inset: 0; z-index: 40; visibility: hidden; opacity: 0; background: rgba(3, 2, 5, .86); backdrop-filter: blur(8px); transition: opacity .2s ease, visibility .2s ease; }
@@ -515,8 +551,6 @@ html[data-theme="light"] .status-primary > span:last-child { color: var(--body-t
 html[data-theme="light"] .badge.running, html[data-theme="light"] .badge.sealed { color: var(--purple-deep, #6d28d9); }
 html[data-theme="light"] .badge.emergency { color: #a61e38; }
 html[data-theme="light"] .badge.offline { background: rgba(var(--light-shadow-rgb, 65, 43, 74), .07); }
-html[data-theme="light"] .duration-limit-banner { border-color: rgba(190, 18, 60, .3); background: linear-gradient(120deg, rgba(225, 29, 72, .1), rgba(255, 255, 255, .88)); }
-html[data-theme="light"] .duration-limit-banner .onboarding-icon { color: #a61e38; }
 html[data-theme="light"] .onboarding-banner { background: linear-gradient(120deg, rgba(var(--accent-light-rgb, 147, 51, 234), .1), rgba(255, 255, 255, .9)); box-shadow: 0 14px 35px rgba(var(--light-shadow-rgb, 66, 41, 75), .08); }
 html[data-theme="light"] .recovery-banner { background: linear-gradient(120deg, rgba(247, 199, 107, .18), rgba(255, 255, 255, .92)); }
 html[data-theme="light"] .ota-unverified-banner { background: linear-gradient(120deg, rgba(225, 29, 72, .14), rgba(255, 255, 255, .94)); }
@@ -529,7 +563,7 @@ html[data-theme="light"] .duration-fields input, html[data-theme="light"] .rando
 html[data-theme="light"] .duration-fields label.dragging input { color: #087f5b; }
 html[data-theme="light"] .duration-gesture-hint { color: var(--dim-text-light, #897c8e); }
 html[data-theme="light"] .duration-fields b { color: var(--separator-text-light, #95899a); }
-html[data-theme="light"] .setup-panel { background: rgba(255, 255, 255, .82); box-shadow: 0 18px 48px rgba(var(--light-shadow-rgb, 66, 41, 75), .08); }
+html[data-theme="light"] .setup-panel, html[data-theme="light"] .adjust-card { background: rgba(255, 255, 255, .82); box-shadow: 0 18px 48px rgba(var(--light-shadow-rgb, 66, 41, 75), .08); }
 html[data-theme="light"] .mode-switch, html[data-theme="light"] button, html[data-theme="light"] .details-card, html[data-theme="light"] .settings-section { background-color: rgba(255, 255, 255, .72); }
 html[data-theme="light"] .text-button { background-color: transparent; }
 html[data-theme="light"] .primary { color: #fff; background: linear-gradient(135deg, var(--purple, #9333ea), var(--purple-deep, #6d28d9)); }
@@ -560,7 +594,6 @@ html[data-theme="light"] .status-toast strong { color: #145c42; }
 html[data-theme="light"] .status-toast small { color: #47705f; }
 
 @media (max-width: 850px) {
-  .timer-workspace { grid-template-columns: minmax(110px, .48fr) minmax(340px, 1.4fr) minmax(110px, .48fr); gap: 16px; }
   .dial-ticks { display: none; }
   .adjust-button { padding-right: 9px; padding-left: 9px; }
 }
@@ -574,13 +607,8 @@ html[data-theme="light"] .status-toast small { color: #47705f; }
   .status-primary { display: contents; }
   .status-primary > span:last-child { order: 2; flex: 1 0 100%; }
   .status-strip .connection { order: 1; }
-  .status-secondary { display: none; }
-  .timer-workspace { grid-template-columns: 1fr 1fr; min-height: 0; gap: 14px; padding-top: 23px; }
-  .timer-center { grid-column: 1 / -1; order: -1; }
+  .embedded-ui .timer-workspace { grid-template-rows: none; padding-top: 23px; }
   .timer-dial { width: min(100%, 390px); }
-  .control-rail { align-self: start; }
-  .rail-group { display: grid; grid-template-columns: repeat(2, 1fr); }
-  .rail-caption { grid-column: 1 / -1; }
   .device-footer { grid-template-columns: 1fr 1fr; }
   .device-footer strong { overflow-wrap: anywhere; white-space: normal; }
   .footer-actions { grid-column: 1 / -1; }
@@ -618,7 +646,11 @@ html[data-theme="light"] .status-toast small { color: #47705f; }
   .reset-preset > span:last-child { display: inline; }
   .preset-row { gap: 5px; }
   .settings-scroll { padding: 17px; }
+  .settings-scroll > #settingsLockedNote { top: -17px; margin: -17px -17px 18px; padding: 12px 17px; }
   .settings-section, .details-card { padding: 16px; }
+  .embedded-ui .settings-section > summary { margin: -16px; padding: 0 16px; }
+  .embedded-ui .settings-section[open] > summary { margin-bottom: 4px; }
+  .embedded-ui .timer-dial { width: min(100%, 310px); }
   .maintenance-actions { grid-template-columns: 1fr; }
   .guide-header { padding: 17px; }
   .guide-scroll { padding: 3px 17px 18px; }

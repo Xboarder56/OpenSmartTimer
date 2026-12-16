@@ -1,3 +1,21 @@
+/* Moved from web/styles.css, which no longer needs them; kept in their original order. */
+.timer-workspace { display: grid; grid-template-columns: minmax(150px, .62fr) minmax(390px, 1.45fr) minmax(150px, .62fr); gap: clamp(18px, 3.4vw, 48px); align-items: center; min-height: 610px; padding: 36px 0 26px; }
+html[data-state="open"] .timer-workspace { grid-template-columns: 1fr; gap: 0; }
+html[data-state="open"] .timer-center { grid-column: 1; }
+.timer-center { grid-column: 2; }
+.control-rail { min-width: 0; }
+.rail-group { display: flex; flex-direction: column; gap: 10px; }
+.rail-caption { margin-bottom: 3px; color: var(--muted); font-size: 10px; font-weight: 850; letter-spacing: .16em; text-align: center; text-transform: uppercase; }
+@media (max-width: 850px) {
+  .timer-workspace { grid-template-columns: minmax(110px, .48fr) minmax(340px, 1.4fr) minmax(110px, .48fr); gap: 16px; }
+}
+@media (max-width: 680px) {
+  .timer-workspace { grid-template-columns: 1fr 1fr; min-height: 0; gap: 14px; padding-top: 23px; }
+  .timer-center { grid-column: 1 / -1; order: -1; }
+  .control-rail { align-self: start; }
+  .rail-group { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .rail-caption { grid-column: 1 / -1; }
+}
 /* Relay-only additions to timer-ui.css, an isolated copy of web/styles.css.
  * Keep the local timer's dial, type, colors, rails and responsive breakpoints. */
 .relay-ui .shell { padding-bottom: 28px; }

@@ -345,7 +345,7 @@ The UI:
 
 - opens one SSE connection automatically per UI page, pauses serialized status polling once live, and retains REST polling as its failure fallback while reconnecting with jitter;
 - keeps language and light/dark selections in per-tab `sessionStorage` for the timer page and Bluetooth app; the relay keeps its light/dark selection in browser `localStorage`;
-- offers Purple (default), Slate and Teal palettes, each with light/dark appearance, in Settings → Appearance on the timer/Bluetooth app and the relay header menu; palette choice is stored per browser origin in `localStorage` as `smartTimerPalette`, synchronizes across same-origin tabs and falls back to memory if storage is unavailable; appearance changes never write ESP flash;
+- offers Purple (default), Slate and Teal palettes, each with light/dark appearance, in Settings → This browser on the timer page, Settings → Appearance in the Bluetooth app, and the relay header menu; palette choice is stored per browser origin in `localStorage` as `smartTimerPalette`, synchronizes across same-origin tabs and falls back to memory if storage is unavailable; appearance changes never write ESP flash;
 - switches language in place, preserving unsent duration/network settings, focus and the existing transport; shared text bindings retain original message keys without recreating forms or reloading the Bluetooth app;
 - uses square language, light/dark and settings buttons beside the title/status chip, with a separator below the header;
 - groups Identify LED and Restart device under Diagnostics in the timer and Bluetooth settings; availability still follows connection and timer state;
@@ -353,14 +353,20 @@ The UI:
 - keeps a readable connection/settings shortcut above the timer on phones; a failed status request or more than 25 seconds without a snapshot displays an explicit unknown-state warning, replaces the countdown with dashes and retries through REST if an SSE stream stalled (normal full snapshots arrive at least every 15 seconds);
 - waits for a device-confirmed state transition at estimated expiry; reaching zero locally does not claim a confirmed unlock;
 - ignores stale out-of-order poll responses;
-- disables mutations during requests or while offline;
+- shows one status card at a time above the timer (command not confirmed, connection lost, emergency input active); its Check again button reads the status and sends nothing;
+- disables mutations during requests or while offline, except Unlock now: on the timer page it stays enabled on a stale or missing status, while another command or a release is pending, and is withheld only when a fresh status says the timer is open or a fresh status says controls are locked; each press is a separate release with its own operation ID, never resent automatically;
+- gives up on a timer command or a status read after 10 seconds where the browser supports `AbortSignal.timeout`; after an unanswered command, or a 5xx answer such as `503 response_unavailable`, it shows "Command not confirmed", reads the status once and does not resend the command;
+- sends a release with `if_boot_id` and `if_session_id` only when its status is fresh, no command is unconfirmed and the last status is not open. Otherwise the session the page last saw may be gone (an unanswered Start, another client, a status read that failed), and a conditioned release would be refused with `stale_session` while the timer keeps running; Unlock now fails open instead. Other commands keep their conditions, and a `stale_session` or `stale_boot` refusal is shown in plain words;
+- withholds Unlock now only on a fresh status that says the timer is open or its controls are locked; on a stale controls-locked status it is offered, and the timer refuses it if the controls are still locked;
 - validates fixed and random durations before sending;
 - keeps the random-range labels separate from the swipe/scroll hint and gives Reset protected width without offsetting the quick-presets row;
-- presents a prominent, translated maximum-duration banner and maps API `maximum_duration_reached` errors to it;
+- explains the maximum timer length in the translated line under the session buttons, including when the API answers `maximum_duration_reached`;
 - lets touch users swipe vertically and mouse/trackpad users scroll fixed hour/minute/second values and random minimum/maximum values, while preserving tap-to-type and keyboard input;
 - calculates `Opens at` using the browser's local clock;
 - uses one reusable confirmation dialog for irreversible/disruptive actions;
 - traps keyboard focus and marks background content inert while a dialog is open;
+- docks the settings drawer beside the page from 1240 px wide while a session runs, so the page's Unlock now stays usable; narrower, or with no session, the drawer is modal and carries its own Unlock now that uses the same release;
+- hides the setup form until the first status arrives, so the connection card and Unlock now are on the first screen;
 - exposes Wi-Fi results as ordinary keyboard-focusable buttons;
 - computes firmware CRC32 in the browser before OTA;
 - preflights OTA metadata, lets other control pages back off, and recommends a single AP client for flashing;

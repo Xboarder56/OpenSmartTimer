@@ -63,7 +63,8 @@ def sign_in(client):
 
 
 def test_portal_is_absent_without_oidc(client):
-    for path in ("/owner", "/owner/login", "/owner/callback", "/owner/api/me", "/owner/assets/portal.js"):
+    for path in ("/owner", "/owner/login", "/owner/callback", "/owner/api/me", "/owner/assets/portal.js",
+                 "/owner/assets/strings.js"):
         assert client.get(path).status_code == 404
     assert client.post("/owner/api/code").status_code == 404
 
@@ -202,3 +203,5 @@ def test_portal_page_has_strict_csp_and_no_inline_script(portal_app):
     assert page.status_code == 200 and "Sign in with" in page.text and "single sign-on" in page.text
     assert "unsafe-inline" not in page.headers["content-security-policy"] and "<script>" not in page.text
     assert client.get("/owner/assets/portal.js").status_code == 200
+    strings = client.get("/owner/assets/strings.js")
+    assert strings.status_code == 200 and "Connect your timers" in strings.text

@@ -63,6 +63,8 @@ async function preview() {
     page.on('request', req => { if (/enroll\/(confirm|approve)/.test(req.url())) approvalPosts++; });
     await page.goto(origin+'/');
     await page.locator('#settingsOpen').click();
+    // Settings rows open in place; open Remote sharing first.
+    await page.locator('#relaySection > summary').click();
     await page.locator('#relayEnrollForm').waitFor({state:'visible'});
     assert(await page.locator('#relayManage').isHidden(), 'legacy settings require approval');
     const setup = 'ost-relay-setup:'+Buffer.from(JSON.stringify({url:relayOrigin,

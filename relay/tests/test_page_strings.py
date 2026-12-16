@@ -1,4 +1,4 @@
-"""Landing, setup and admin pages are bilingual: every string they show has a
+"""Landing, setup, admin and owner pages are bilingual: every string they show has a
 Simplified Chinese entry, either in the shared timer table or in the relay's
 own page strings."""
 import json
@@ -6,7 +6,7 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-from ostrelay import admin_page, page_strings, setup_page
+from ostrelay import admin_page, page_strings, portal, setup_page
 
 ROOT = Path(__file__).resolve().parents[2]
 LITERAL = re.compile(r"'((?:[^'\\]|\\.)*)'")
@@ -66,7 +66,7 @@ class _Text(HTMLParser):
 
 def test_every_script_message_has_a_translation():
     own, shared = _tables()
-    keys = _script_keys(admin_page.ADMIN_JS) | _script_keys(setup_page.SETUP_JS)
+    keys = _script_keys(admin_page.ADMIN_JS) | _script_keys(setup_page.SETUP_JS) | _script_keys(portal.PORTAL_JS)
     assert len(keys) > 80
     assert sorted(k for k in keys if not _known(k, own, shared)) == []
 
@@ -76,7 +76,7 @@ def test_every_static_string_has_a_translation():
     source = (ROOT / "relay/src/ostrelay/setup_page.py").read_text(encoding="utf-8")
     cards = source[source.index("    action = ("):source.index("    page = (_HOME")]
     parser = _Text()
-    for html in (admin_page.ADMIN_PAGE, setup_page._PAGE, setup_page._HOME,
+    for html in (admin_page.ADMIN_PAGE, setup_page._PAGE, setup_page._HOME, portal.PORTAL_PAGE,
                  "".join(re.findall(r"f?'((?:[^'\\]|\\.)*)'", cards)).replace("\\'", "'")):
         parser.feed(html)
     # The language switch labels itself and names both languages.
@@ -93,7 +93,8 @@ def test_translations_keep_their_placeholders_and_do_not_shadow_the_shared_table
 
 def test_pages_load_their_strings_before_the_translator():
     for page, strings in ((admin_page.ADMIN_PAGE, "/admin/assets/strings.js"),
-                          (setup_page._PAGE, "/setup/assets/strings.js"), (setup_page._HOME, "/setup/assets/strings.js")):
+                          (setup_page._PAGE, "/setup/assets/strings.js"), (setup_page._HOME, "/setup/assets/strings.js"),
+                          (portal.PORTAL_PAGE, "/owner/assets/strings.js")):
         assert 'id="languageButton"' in page
         assert page.index(strings) < page.index("/assets/i18n.js")
     assert "...window.SmartTimerPageStrings," in (ROOT / "relay/spa/i18n.js").read_text(encoding="utf-8")

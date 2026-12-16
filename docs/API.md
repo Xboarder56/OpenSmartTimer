@@ -423,7 +423,7 @@ curl -X POST -H 'Content-Type: application/json' \
   http://smarttimer.local/api/v1/timer/adjust
 ```
 
-An adjustment that reaches zero opens the timer. An adjustment that would leave more than the [maximum timer length](#maximum-timer-length) remaining is rejected with `409 maximum_duration_reached`; deducting time is never refused because of that limit; the bundled UI displays a prominent maximum-duration notice. Adjustment is unavailable after controls are locked. A positive adjustment while the emergency input is asserted returns `409 emergency_input_active`; a negative adjustment is still accepted because it moves toward release.
+An adjustment that reaches zero opens the timer. An adjustment that would leave more than the [maximum timer length](#maximum-timer-length) remaining is rejected with `409 maximum_duration_reached`; deducting time is never refused because of that limit; the bundled UI explains the limit in the line under its session buttons. Adjustment is unavailable after controls are locked. A positive adjustment while the emergency input is asserted returns `409 emergency_input_active`; a negative adjustment is still accepted because it moves toward release.
 
 The common `operation_id` rules above make an adjustment atomic from an integration's perspective: a lost-response retry cannot apply the delta twice. Omitting the ID preserves the original behavior, where every accepted request applies its delta once.
 

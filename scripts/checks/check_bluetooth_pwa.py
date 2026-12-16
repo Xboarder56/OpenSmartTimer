@@ -133,8 +133,10 @@ def main():
             "documented pairing order is connection-first")
     require(errors, "serviceWorker.register('./service-worker.js'" in js,
             "PWA does not register its offline worker")
-    require(errors, "../web/styles.css" in worker and "../web/i18n.js" in worker,
+    require(errors, "../web/styles.css" in worker and "../web/i18n.js" in worker and "'./client-strings.js'" in worker,
             "offline worker does not cache the shared theme and translations")
+    require(errors, 0 <= html.find('src="client-strings.js"') < html.find('src="../web/i18n.js"'),
+            "the app's own translations do not load before the shared translator")
     require(errors, manifest.get("display") == "standalone" and manifest.get("start_url") == ".",
             "manifest is not configured as a standalone app")
     require(errors, "html[data-theme=\"light\"]" in css,

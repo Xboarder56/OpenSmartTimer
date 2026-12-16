@@ -12,7 +12,7 @@ patch_update_policy = run_path(str(ROOT / 'scripts/build/update_source.py'))['pa
 ASSETS = (
     'bluetooth-app/index.html', 'bluetooth-app/app.js', 'bluetooth-app/app.css',
     'bluetooth-app/ble-transport.mjs', 'bluetooth-app/ble-management.mjs', 'bluetooth-app/icon.svg',
-    'bluetooth-app/manifest.webmanifest', 'web/styles.css', 'web/i18n.js', 'web/appearance.js', 'web/updates.js',
+    'bluetooth-app/manifest.webmanifest', 'bluetooth-app/client-strings.js', 'web/styles.css', 'web/i18n.js', 'web/appearance.js', 'web/updates.js',
 )
 
 

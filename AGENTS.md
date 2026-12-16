@@ -15,7 +15,7 @@ releases, prefer the option that fails open, and say so in the review.
 | `src/`, `include/` | Firmware for both models. Timer rules live in `TimerController` and `TimerCommandAuthority` |
 | `src/relay/`, `include/relay/`, `src/WebRelay.cpp` | V2-only relay client |
 | `web/` | Device-hosted page, embedded into both firmware images |
-| `bluetooth-app/` | V2 Web Bluetooth app; loads `../web/styles.css`, `i18n.js`, `appearance.js` and `updates.js` |
+| `bluetooth-app/` | V2 Web Bluetooth app; loads its `client-strings.js`, then `../web/styles.css`, `i18n.js`, `appearance.js` and `updates.js` |
 | `pages/` | GitHub Pages home page; not built into firmware, so its Chinese text lives in `pages/home.js` |
 | `relay/src/ostrelay/` | Relay server (FastAPI, SQLite) |
 | `relay/spa/` | Partner control page, hosted separately from the relay |
@@ -98,13 +98,20 @@ Tests enforce most of these; the list saves a failed run.
 - **Shared web files.** `relay/spa/timer-ui.css`, `relay/spa/i18n.js` and
   `relay/spa/appearance.js` are byte-identical copies of `web/styles.css`,
   `web/i18n.js` and `web/appearance.js`. Edit the `web/` file, then copy it.
-- **Translations.** `web/i18n.js` is keyed by the exact English string. Any
+  `relay/spa/client-strings.js` is a byte-identical copy of
+  `bluetooth-app/client-strings.js`.
+- **Translations.** Tables are keyed by the exact English string. Any
   visible text added to `web/`, `bluetooth-app/` or `relay/spa/` needs a
   Simplified Chinese entry, and a reworded string needs its key updated.
-  Remove keys that no longer have a caller. Strings used only by the relay's
-  landing, setup and admin pages go in `relay/src/ostrelay/page_strings.py`
-  instead, so they do not take up timer flash; text built in their scripts
-  must go through `t()` or `count()`.
+  Remove keys that no longer have a caller. `web/i18n.js` is embedded in the
+  firmware, so it holds only what the timer page can show, including
+  firmware messages it displays through a variable. Strings only the
+  Bluetooth app or the partner page show go in
+  `bluetooth-app/client-strings.js`; strings only the relay's landing, setup,
+  admin and owner pages show go in `relay/src/ostrelay/page_strings.py`. A key
+  in either of those is never also in `web/i18n.js`
+  (`tests/protocol/translation_split_test.py`, `relay/tests/test_page_strings.py`). Text built in the relay
+  pages' scripts must go through `t()` or `count()`.
 - **Update panel.** `web/updates.js` serves the device page and the Bluetooth
   app. Its status strings are quoted in `tests/web/updates_test.mjs` and
   `relay/tests/ota_browser.cjs`.
