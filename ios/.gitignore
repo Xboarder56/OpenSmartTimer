@@ -1,0 +1,9 @@
+# Build output and the owner's signing settings. Kept here, not in the root
+# .gitignore, so iOS-only changes stay inside the qualification-exempt ios/ tree.
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+/Local.xcconfig
+/Config/Local.xcconfig
+__pycache__/

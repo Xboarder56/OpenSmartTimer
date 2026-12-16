@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>OpenSmartTimer uses Bluetooth to find and control your timer nearby.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>OpenSmartTimer finds and controls your timer on your home network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smarttimer._tcp</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

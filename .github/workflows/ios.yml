@@ -1,0 +1,69 @@
+name: iOS
+
+# The native iOS app (ios/). Separate from ci.yml and never called by
+# release.yml: a failing iOS build cannot stop or delay a firmware release,
+# and a firmware change that breaks the iOS tests shows on its pull request.
+# Triggers include tests/vectors/ (the app's codecs are tested against them)
+# and the shared web strings and styles.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "tests/vectors/**"
+      - "web/i18n.js"
+      - "web/styles.css"
+      - "tools/preview_ui.py"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "tests/vectors/**"
+      - "web/i18n.js"
+      - "web/styles.css"
+      - "tools/preview_ui.py"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-checks:
+    name: Policy, host tests and unsigned iOS build
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Select Xcode 27 without changing the system setting
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The highest release Xcode 27; beta bundles (Xcode_27.3_beta.app) are skipped.
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
+          if [ -z "$xcode" ]; then
+            echo "No release Xcode 27 on this runner:" >&2
+            ls -d /Applications/Xcode*.app >&2 || true
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          echo "Selected $xcode"
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Policy, T1, T2, T3 and T3r
+        run: ./ios/Scripts/check.sh all

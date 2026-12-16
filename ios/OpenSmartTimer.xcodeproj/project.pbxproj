@@ -1,0 +1,249 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		05A1000000000000000000B1 /* OSTAppUI in Frameworks */ = {isa = PBXBuildFile; productRef = 05A1000000000000000000D1 /* OSTAppUI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		05A100000000000000000A01 /* OpenSmartTimer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenSmartTimer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		05A100000000000000000A02 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		05A100000000000000000E01 /* Exceptions for "OpenSmartTimer" folder in "OpenSmartTimer" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 05A100000000000000000C01 /* OpenSmartTimer */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		05A100000000000000000F01 /* OpenSmartTimer */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				05A100000000000000000E01 /* Exceptions for "OpenSmartTimer" folder in "OpenSmartTimer" target */,
+			);
+			path = OpenSmartTimer;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		05A100000000000000000B02 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				05A1000000000000000000B1 /* OSTAppUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		05A100000000000000000601 /* ios */ = {
+			isa = PBXGroup;
+			children = (
+				05A100000000000000000F01 /* OpenSmartTimer */,
+				05A100000000000000000602 /* Config */,
+				05A100000000000000000603 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		05A100000000000000000602 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				05A100000000000000000A02 /* Base.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		05A100000000000000000603 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				05A100000000000000000A01 /* OpenSmartTimer.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		05A100000000000000000C01 /* OpenSmartTimer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 05A100000000000000000702 /* Build configuration list for PBXNativeTarget "OpenSmartTimer" */;
+			buildPhases = (
+				05A100000000000000000B01 /* Sources */,
+				05A100000000000000000B02 /* Frameworks */,
+				05A100000000000000000B03 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				05A100000000000000000F01 /* OpenSmartTimer */,
+			);
+			name = OpenSmartTimer;
+			packageProductDependencies = (
+				05A1000000000000000000D1 /* OSTAppUI */,
+			);
+			productName = OpenSmartTimer;
+			productReference = 05A100000000000000000A01 /* OpenSmartTimer.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		05A100000000000000000801 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					05A100000000000000000C01 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+				};
+			};
+			buildConfigurationList = 05A100000000000000000701 /* Build configuration list for PBXProject "OpenSmartTimer" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = 05A100000000000000000601 /* ios */;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				05A1000000000000000000E1 /* XCLocalSwiftPackageReference "OSTAppUI" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 05A100000000000000000603 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				05A100000000000000000C01 /* OpenSmartTimer */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		05A100000000000000000B03 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		05A100000000000000000B01 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		05A100000000000000000D01 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		05A100000000000000000D02 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		05A100000000000000000D03 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 05A100000000000000000A02 /* Base.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		05A100000000000000000D04 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 05A100000000000000000A02 /* Base.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		05A100000000000000000701 /* Build configuration list for PBXProject "OpenSmartTimer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				05A100000000000000000D01 /* Debug */,
+				05A100000000000000000D02 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		05A100000000000000000702 /* Build configuration list for PBXNativeTarget "OpenSmartTimer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				05A100000000000000000D03 /* Debug */,
+				05A100000000000000000D04 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		05A1000000000000000000E1 /* XCLocalSwiftPackageReference "OSTAppUI" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = OSTAppUI;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		05A1000000000000000000D1 /* OSTAppUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSTAppUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 05A100000000000000000801 /* Project object */;
+}
