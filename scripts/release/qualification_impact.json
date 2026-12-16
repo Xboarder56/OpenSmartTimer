@@ -124,7 +124,9 @@
     "*.md",
     ".github/ISSUE_TEMPLATE/*",
     ".github/dependabot.yml",
-    "framework/esp32c3/*"
+    "framework/esp32c3/*",
+    "ios/*",
+    ".github/workflows/ios.yml"
   ],
   "action_pins": [
     ".github/workflows/ci.yml",
