@@ -65,6 +65,23 @@ class RepositoryContract(unittest.TestCase):
             self.assertTrue(checkout['uses'].startswith('actions/checkout@'), job)
             self.assertEqual(checkout.get('with', {}).get('fetch-depth'), '0', job)
 
+    def test_ios_workflow_is_separate_from_the_release(self):
+        # A failing iOS build must not stop or delay a firmware release.
+        ios = workflow('ios.yml')
+        self.assertNotIn('workflow_call', ios['on'])
+        self.assertNotIn('ios.yml', (ROOT / '.github/workflows/release.yml').read_text())
+        self.assertNotIn('ios/', (ROOT / '.github/workflows/ci.yml').read_text())
+        self.assertIn('./ios/Scripts/check.sh all', str(ios['jobs']['ios-checks']['steps']))
+
+    def test_only_the_release_workflow_reads_the_signing_key(self):
+        key = re.compile(r'secrets\s*(?:\.\s*UPDATE_SIGNING_KEY\b|\[\s*[\'"]UPDATE_SIGNING_KEY[\'"]\s*\])')
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            if path.name != 'release.yml':
+                self.assertIsNone(key.search(path.read_text()), path.name)
+        self.assertRegex((ROOT / '.github/workflows/release.yml').read_text(), key)
+        # The iOS workflow needs no secret at all, including `secrets: inherit`.
+        self.assertNotRegex((ROOT / '.github/workflows/ios.yml').read_text(), r'\bsecrets\b')
+
     def test_relay_and_firmware_share_first_public_version(self):
         ini = configparser.ConfigParser(interpolation=None)
         ini.read(ROOT / 'platformio.ini')

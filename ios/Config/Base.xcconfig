@@ -1,0 +1,40 @@
+// Build settings for the OpenSmartTimer app target (design spec 6.1, 11.1).
+//
+// No signing material, team or real bundle identifier is committed. To run
+// on a phone, create ios/Local.xcconfig (ignored by git) with, for example:
+//
+//   PRODUCT_BUNDLE_IDENTIFIER = org.yourname.opensmarttimer
+//   DEVELOPMENT_TEAM = ABCDE12345
+//
+// Without it the app builds unsigned with the placeholder identifier.
+
+PRODUCT_BUNDLE_IDENTIFIER = com.example.opensmarttimer
+PRODUCT_NAME = OpenSmartTimer
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+TARGETED_DEVICE_FAMILY = 1
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_CFBundleDisplayName = OpenSmartTimer
+
+INFOPLIST_FILE = OpenSmartTimer/Info.plist
+GENERATE_INFOPLIST_FILE = YES
+
+SWIFT_VERSION = 6
+SWIFT_STRICT_CONCURRENCY = complete
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+GCC_TREAT_WARNINGS_AS_ERRORS = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO
+
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+// Last, so the owner's values win. The `?` makes the file optional.
+#include? "../Local.xcconfig"
