@@ -27,12 +27,15 @@ policy() {
 }
 
 t1() {
-	say "T1: swift test --package-path ios/OSTKit"
-	swift test --package-path "$IOS/OSTKit"
+	say "T1: swift test --package-path ios/OSTKit (warnings are errors)"
+	swift test --package-path "$IOS/OSTKit" -Xswiftc -warnings-as-errors
 }
 
 t2() {
 	say "T2: xcodebuild test -scheme OSTAppUI -destination 'platform=macOS'"
+	# Warnings are errors here, in OSTAppUI and in OSTKit as its dependency;
+	# xcodebuild below cannot apply that to a package (see Package.swift).
+	swift build --package-path "$IOS/OSTAppUI" --build-tests -Xswiftc -warnings-as-errors
 	# xcodebuild reads a package from the working directory.
 	(cd "$IOS/OSTAppUI" && xcodebuild test -scheme OSTAppUI -destination 'platform=macOS' \
 		-derivedDataPath "$SCRATCH/t2" -quiet)

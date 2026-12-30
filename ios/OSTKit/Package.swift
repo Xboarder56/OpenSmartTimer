@@ -3,7 +3,9 @@
 // Everything here is tested with `swift test` on a Mac; see ../README.md.
 import PackageDescription
 
-let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
+// Warnings fail the build through ios/Scripts/check.sh (-warnings-as-errors),
+// not a manifest setting: Xcode 26 builds this package as a dependency with
+// -suppress-warnings and refuses the two together.
 
 let package = Package(
     name: "OSTKit",
@@ -17,21 +19,21 @@ let package = Package(
         .library(name: "OSTPersistence", targets: ["OSTPersistence"]),
     ],
     targets: [
-        .target(name: "OSTProtocol", swiftSettings: strict),
-        .target(name: "OSTCore", dependencies: ["OSTProtocol"], swiftSettings: strict),
-        .target(name: "OSTBluetooth", dependencies: ["OSTCore", "OSTProtocol"], swiftSettings: strict),
-        .target(name: "OSTNetwork", dependencies: ["OSTCore", "OSTProtocol"], swiftSettings: strict),
-        .target(name: "OSTRelay", dependencies: ["OSTCore", "OSTProtocol"], swiftSettings: strict),
-        .target(name: "OSTPersistence", dependencies: ["OSTCore"], swiftSettings: strict),
+        .target(name: "OSTProtocol"),
+        .target(name: "OSTCore", dependencies: ["OSTProtocol"]),
+        .target(name: "OSTBluetooth", dependencies: ["OSTCore", "OSTProtocol"]),
+        .target(name: "OSTNetwork", dependencies: ["OSTCore", "OSTProtocol"]),
+        .target(name: "OSTRelay", dependencies: ["OSTCore", "OSTProtocol"]),
+        .target(name: "OSTPersistence", dependencies: ["OSTCore"]),
 
         // Locates the repository's shared vectors (tests/vectors/) in place.
-        .target(name: "OSTKitFixtures", path: "Tests/OSTKitFixtures", swiftSettings: strict),
+        .target(name: "OSTKitFixtures", path: "Tests/OSTKitFixtures"),
 
-        .testTarget(name: "OSTProtocolTests", dependencies: ["OSTProtocol", "OSTKitFixtures"], swiftSettings: strict),
-        .testTarget(name: "OSTCoreTests", dependencies: ["OSTCore"], swiftSettings: strict),
-        .testTarget(name: "OSTBluetoothTests", dependencies: ["OSTBluetooth"], swiftSettings: strict),
-        .testTarget(name: "OSTNetworkTests", dependencies: ["OSTNetwork"], swiftSettings: strict),
-        .testTarget(name: "OSTRelayTests", dependencies: ["OSTRelay"], swiftSettings: strict),
-        .testTarget(name: "OSTPersistenceTests", dependencies: ["OSTPersistence"], swiftSettings: strict),
+        .testTarget(name: "OSTProtocolTests", dependencies: ["OSTProtocol", "OSTKitFixtures"]),
+        .testTarget(name: "OSTCoreTests", dependencies: ["OSTCore"]),
+        .testTarget(name: "OSTBluetoothTests", dependencies: ["OSTBluetooth"]),
+        .testTarget(name: "OSTNetworkTests", dependencies: ["OSTNetwork"]),
+        .testTarget(name: "OSTRelayTests", dependencies: ["OSTRelay"]),
+        .testTarget(name: "OSTPersistenceTests", dependencies: ["OSTPersistence"]),
     ]
 )

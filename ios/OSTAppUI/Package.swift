@@ -4,7 +4,9 @@
 // so nothing here can create a TimerSnapshot (S1). See ../README.md.
 import PackageDescription
 
-let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
+// Warnings fail the build through ios/Scripts/check.sh (-warnings-as-errors),
+// not a manifest setting: Xcode 26 builds this package as a dependency with
+// -suppress-warnings and refuses the two together.
 
 let package = Package(
     name: "OSTAppUI",
@@ -17,12 +19,11 @@ let package = Package(
         .package(path: "../OSTKit"),
     ],
     targets: [
-        .target(name: "OSTDesign", swiftSettings: strict),
+        .target(name: "OSTDesign"),
         .target(
             name: "OSTAppUI",
-            dependencies: ["OSTDesign", .product(name: "OSTCore", package: "OSTKit")],
-            swiftSettings: strict
+            dependencies: ["OSTDesign", .product(name: "OSTCore", package: "OSTKit")]
         ),
-        .testTarget(name: "OSTAppUITests", dependencies: ["OSTAppUI", "OSTDesign"], swiftSettings: strict),
+        .testTarget(name: "OSTAppUITests", dependencies: ["OSTAppUI", "OSTDesign"]),
     ]
 )
