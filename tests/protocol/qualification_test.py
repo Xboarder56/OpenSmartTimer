@@ -475,6 +475,17 @@ class CarryForwardTests(unittest.TestCase):
         self.commit('non-inputs')
         self.assert_carries(V2_CARRYABLE + ['companion_phone_pwa'])
 
+    def test_ios_app_changes_carry(self):
+        # The native iOS app is built and released apart from the firmware.
+        for name in ('ios/OpenSmartTimer/App.swift', 'ios/OpenSmartTimer.xcodeproj/project.pbxproj',
+                     'ios/OpenSmartTimerTests/FrameTests.swift', '.github/workflows/ios.yml'):
+            self.write(name, '// changed\n')
+        self.commit('ios app')
+        self.assert_carries(V2_CARRYABLE + ['companion_phone_pwa'])
+        for name in ('ios/OpenSmartTimer/App.swift', '.github/workflows/ios.yml'):
+            self.assertEqual(qualification.blocked_by(json.loads((ROOT / qualification.IMPACT_MAP).read_text()),
+                                                      name), set())
+
     def test_stable_with_carried_required_and_pending_optional_checks(self):
         value = carried(LATER, EARLIER, ['rest_sse', 'signed_http_ota', 'mixed_transport_soak', 'relay_qualification',
                                          'bluetooth_approval_recovery'], chips=V2)

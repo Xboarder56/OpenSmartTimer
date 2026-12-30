@@ -465,7 +465,9 @@ accepted no-op when the requested state is already true, `controls_locked`,
 `maximum_duration_reached`. For example, Resume on a running timer that is
 not yet due is `applied` with `changed=0` even after controls are locked, and
 Start on an active timer is `invalid_state` even while the emergency input is
-asserted.
+asserted. A Start longer than the owner's maximum timer length is
+`invalid_duration` (6), while an Adjust that would put more than that maximum
+on the countdown is `maximum_duration_reached` (9).
 
 A session whose deadline or share-link limit has passed is released first.
 After the boot and session checks, Release is then `applied` with
