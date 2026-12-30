@@ -27,7 +27,7 @@ are not protocol truth. The protocol references are
 
 ## Checks
 
-Run these from the repository root. You need Xcode 27 (Swift 6.2 or later)
+Run these from the repository root. You need Xcode 26 or later (Swift 6.2 or later)
 and Python 3. Nothing here contacts a timer, and none of it needs a phone or
 a simulator.
 

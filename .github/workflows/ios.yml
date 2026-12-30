@@ -46,14 +46,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Select Xcode 27 without changing the system setting
+      - name: Select Xcode 26 or later without changing the system setting
         shell: bash
         run: |
           set -euo pipefail
-          # The highest release Xcode 27; beta bundles (Xcode_27.3_beta.app) are skipped.
-          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
+          # The highest release Xcode 26 or 27 (Swift 6.2+, iOS 26 SDK); beta
+          # bundles (Xcode_27.3_beta.app) are skipped.
+          xcode=$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
           if [ -z "$xcode" ]; then
-            echo "No release Xcode 27 on this runner:" >&2
+            echo "No release Xcode 26 or 27 on this runner:" >&2
             ls -d /Applications/Xcode*.app >&2 || true
             exit 1
           fi
