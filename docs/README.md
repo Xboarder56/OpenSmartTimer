@@ -6,6 +6,7 @@ Guides for installing, operating and integrating OpenSmartTimer on **MagBound Sm
 
 | Guide | Purpose |
 | --- | --- |
+| [Using your timer](USING.md) | Settings in detail: maximum timer length, updates without Reset, recent activity |
 | [Installation and recovery](INSTALLATION.md) | Select an image, install firmware, update, reset settings and restore vendor firmware |
 | [Hardware](HARDWARE.md) | GPIO assignments, indicators, buttons, accessory limitations and flash layout |
 | [Hardware bench notes](HARDWARE_BENCH_NOTES.md) | Dated UART, jack and continuity measurements behind the hardware reference |

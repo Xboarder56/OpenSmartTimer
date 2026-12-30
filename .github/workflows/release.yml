@@ -126,7 +126,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          flags=(--verify-tag --draft --title "OpenSmartTimer $RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md)
+          flags=(--verify-tag --draft --title "$RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md)
           if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
           # gh refuses an existing release; never clobber a previously tested draft.
           gh release create "$RELEASE_TAG" dist/release/* dist/source-materials/* "${flags[@]}"

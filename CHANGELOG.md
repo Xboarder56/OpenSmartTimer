@@ -2,7 +2,7 @@
 
 User-facing changes to OpenSmartTimer firmware, its browser apps and the relay. Versions follow `firmware_version` in `platformio.ini`. An **Unreleased** label identifies changes that have not been published.
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-12-11
 
 ### Timer page
 
@@ -28,7 +28,7 @@ User-facing changes to OpenSmartTimer firmware, its browser apps and the relay. 
 - If the saved maximum timer length is ever damaged, the timer uses 1 minute and the timer page says so under **Maximum timer length**. Set it again; going back above 1 minute needs a short Reset press, as any raise does.
 - The known limits listed for 1.0.0 still apply.
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-08
 
 The first stable release of OpenSmartTimer, for the MagBound Smart Timer V1 and V2. It includes everything from the 1.0.0 release candidates.
 

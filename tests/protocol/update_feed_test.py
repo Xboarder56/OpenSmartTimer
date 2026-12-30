@@ -95,6 +95,29 @@ class UpdateFeedTests(unittest.TestCase):
         with self.assertRaises(ValueError):publisher.select([])
         self.assertIsNone(publisher.version_key('v4294967296.0.0'))
         self.assertIsNone(publisher.version_key('v1.0.0-'+'a'*48))
+    def test_release_page_file_guide_never_reaches_timers(self):
+        release = module('release_metadata')
+        self.assertEqual(publisher.DOWNLOADS_MARKER, release.DOWNLOADS_MARKER)
+        self.assertEqual(publisher.DOWNLOADS_HEADING, release.DOWNLOADS_HEADING)
+        repo, revision = 'example/smart-timer', 'a' * 40
+        notes = '### Fixed\n\n- A change owners notice. See [guide](docs/GUIDE.md).\n'
+        body = release.release_page_notes(notes, '1.2.0', repo, revision)
+        self.assertIn('Which file', body)
+        self.assertEqual(publisher.owner_notes(body), release.published_notes(notes, repo, revision))
+        # GitHub's web editor saves CRLF line endings.
+        crlf = body.replace('\n', '\r\n')
+        self.assertNotIn('Which file', publisher.owner_notes(crlf))
+        # A hand edit that damaged the marker is still cut at the guide heading.
+        damaged = body.replace(release.DOWNLOADS_MARKER, '<!-- edited -->')
+        self.assertNotIn('Which file', publisher.owner_notes(damaged))
+        self.assertNotIn('Which file', publisher.owner_notes(damaged.replace('\n', '\r\n')))
+        # A guide with nothing before it leaves no notes, so the dialog says so.
+        self.assertEqual(publisher.owner_notes(release.downloads_section('1.2.0', repo, revision)), '')
+
+    def test_bodies_without_the_guide_are_unchanged(self):
+        for body in ('### Timer page\n\n- A change.\n', '### A\r\n\r\n- B\r\n', '- One\n\n---\n\n- Two\n', ''):
+            self.assertEqual(publisher.owner_notes(body), body)
+
     def test_tag_binding_and_bounded_utf8_release_notes(self):
         self.sign();output=self.root/'pages'
         with self.assertRaisesRegex(ValueError,'published tag'):

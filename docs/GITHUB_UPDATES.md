@@ -122,6 +122,29 @@ errors. Release notes are bounded to 8 KiB and shown with simple formatting
 (headings, bullets, bold, code and `https://` links) built from text, never as
 HTML. They are informational rather than signed firmware metadata. Feeds and images are excluded from the PWA offline shell cache.
 
+The feed takes the notes from the release body up to the
+`<!-- opensmarttimer:downloads ... -->` marker. `release_metadata.py` writes
+the changelog section before that marker and the release page's
+"Which file do I need?" guide after it, so the guide stays on GitHub.
+
+### Repository settings for tags and releases
+
+- **Rulesets → "Release tags: only admins create"**: tag target, `refs/tags/v*`,
+  restricts creation, with a bypass for the repository admin role.
+- **Rulesets → "Release tags: never moved or deleted"**: tag target,
+  `refs/tags/v*`, restricts updates and deletions and blocks force pushes, with
+  no bypass.
+- **General → Pull Requests**: allow merge commits only (squash and rebase
+  off). A carried qualification check names the branch commit, which a squash
+  or rebase would leave off `main`.
+- **General → Automatically delete head branches**: on, so merged release and
+  feature branches do not pile up.
+- **General → Releases → Enable release immutability**: on. Publishing locks a
+  release's files and its tag; the title and notes stay editable. `release.yml`
+  attaches every file to the draft before it is published.
+
+`AGENTS.md` ("Tags and releases") has the tagging rules these support.
+
 ## Integrity and device behavior
 
 Each descriptor signs this exact ASCII payload, including its final newline:
