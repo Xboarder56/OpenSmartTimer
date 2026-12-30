@@ -4,29 +4,26 @@ User-facing changes to OpenSmartTimer firmware, its browser apps and the relay. 
 
 ## [1.1.0] - 2026-12-11
 
-### Timer page
+### New
 
-- The timer page now takes less space in the firmware, leaving room for future features.
-- New setting under **Firmware**: **Update without pressing Reset**. When it is on, you can install updates from the timer page or the Bluetooth app without pressing Reset first, and the extra warning for firmware the timer does not recognize is skipped. Turning it on needs one Reset press and a confirmation; it then stays on after restarts until you turn it off or reset the timer to factory settings. Leave it off unless you trust everyone on your network and every paired app: while it is on, anyone who can open the timer page, and any paired Bluetooth app, can install any firmware while the timer is unlocked, including firmware that would never open the lock.
-- New setting: **Maximum timer length**, from 1 minute up to 24 hours (the default). It limits the time left on the countdown, like the built-in 24-hour limit: the timer refuses to start a session longer than that, and refuses any **+** that would put more than that on the countdown, whether it comes from the timer page, the Bluetooth app or a share link. It does not limit how long the lock stays closed in total: time added later, after some has run down, and pausing can still keep it closed for longer. You can change it only while the timer is unlocked, and a change never affects a session that is already running. Lowering it saves straight away. Raising it needs a short Reset press on the unlocked timer and a confirmation, and uses up that press, so a firmware update afterwards needs another one. A factory reset sets it back to 24 hours. The Bluetooth app shows the current maximum and can lower it; raising it there also needs the Reset press.
-- **Recent activity** now notes when **Update without pressing Reset** is turned on or off and when the maximum timer length changes. On the timer page, entries can also show, in quotes, the name an app gave itself when it made a change; that name is reported by the app and is not checked by the timer. The Bluetooth app and share links do not show these names.
-- The buttons for each paired app under **Bluetooth** (**Save**, **Replace**, **Remove**) now sit in one even row, and **Pair device** spans the full width below the switch.
+- **Maximum timer length** (in **Settings**): cap the countdown at anywhere from 1 minute to 24 hours. Raising it needs a Reset press ([details](docs/USING.md#maximum-timer-length)).
+- **Update without pressing Reset** (in **Settings → Firmware**): install updates without the Reset press. Leave it off unless you trust everyone on your network and every paired app ([details](docs/USING.md#update-without-pressing-reset)).
+- **Recent activity** notes when either setting changes. On the timer page it can also show the name an app gave itself.
 
-### Network (V2 Smart Timer only)
+### Improved
 
-- V2 now uses IPv4 only. This frees memory and firmware space on V2. On almost every home network you will notice no difference: the timer page, the Bluetooth app setup and remote sharing all keep working as before.
+- The timer page takes less firmware space, leaving room for future features.
+- **Bluetooth**: each paired app's **Save**, **Replace** and **Remove** buttons now sit in one row.
+- V2: uses IPv4 only, which frees memory and firmware space. Home networks work as before.
 
 ### Known limits
 
-- V2 cannot join a network that offers only IPv6, and remote sharing cannot reach a relay server that is reachable only over IPv6. Use a network or relay server address that supports IPv4. V1 was already IPv4-only.
-- **Update without pressing Reset** can only be turned on or off from the timer page, not from the Bluetooth app.
-- While **Update without pressing Reset** is on, an update from the timer's own setup network still needs a Reset press if that network has no password, or if you opened the page from the sign-in screen your phone shows when it joins. Open the timer page through your home Wi-Fi or by its address, or press Reset as before.
-- Turn **Update without pressing Reset** off before installing a version older than 1.1.0. Older versions do not know this setting, so a factory reset done with one installed would leave it on once you update again.
-- Firmware older than 1.1.0 does not know **Maximum timer length** and always allows up to 24 hours. While an older version is installed, the limit does not apply.
-- While **Update without pressing Reset** is on, anyone who can install firmware on the timer could install firmware without this limit. Leave that setting off if you rely on the maximum timer length.
-- If the timer cannot save a lower maximum, it uses the lower value until it restarts and asks you to try again. If it cannot save a higher maximum, the old value stays.
-- If the saved maximum timer length is ever damaged, the timer uses 1 minute and the timer page says so under **Maximum timer length**. Set it again; going back above 1 minute needs a short Reset press, as any raise does.
-- The known limits listed for 1.0.0 still apply.
+- V2 cannot join a network that offers only IPv6, or reach a relay server that is only on IPv6. Use IPv4 for both.
+- **Update without pressing Reset** can be changed only from the timer page, not from the Bluetooth app.
+- Turn **Update without pressing Reset** off before installing a version older than 1.1.0.
+- Versions older than 1.1.0 ignore **Maximum timer length** and allow up to 24 hours.
+- While **Update without pressing Reset** is on, someone could install firmware without the maximum. Leave it off if you rely on the limit.
+- Other cases, such as updating over the timer's setup network, are in the [owner guide](docs/USING.md). The known limits listed for 1.0.0 still apply.
 
 ## [1.0.0] - 2026-12-08
 
