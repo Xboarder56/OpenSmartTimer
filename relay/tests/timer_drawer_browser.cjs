@@ -180,9 +180,11 @@ async function drawerShows(page,message,label){
     await page.waitForTimeout(200);
     for(const id of ['setupControls','fixedDuration','startButton'])
      assert.equal(await page.locator('#'+id).isVisible(),false,`${width}: ${id} waits for the first status`);
-    const fits=await page.evaluate(()=>['connectionWarning','stopButton'].map(id=>{const r=document.getElementById(id).getBoundingClientRect();return r.width>0&&r.top>=0&&r.bottom<=innerHeight;}));
-    assert.deepEqual(fits,[true,true],`${width}x${height}: the card and Unlock now are on the first screen`);
     await page.screenshot({path:path.join(out,`no-status-${width}-${engine}.png`)});
+    const layout=await page.evaluate(()=>{const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {top:Math.round(r.top),bottom:Math.round(r.bottom),width:Math.round(r.width)};};
+     return {viewport:innerHeight,scrollY,card:box('connectionWarning'),unlock:box('stopButton'),dial:box('timerDial'),header:box('stateBadge')};});
+    const fits=[layout.card,layout.unlock].map(r=>r.width>0&&r.top>=0&&r.bottom<=layout.viewport);
+    assert.deepEqual(fits,[true,true],`${width}x${height}: the card and Unlock now are on the first screen ${JSON.stringify(layout)}`);
    }
    await page.locator('#stopButton').click();
    await page.waitForTimeout(600);
