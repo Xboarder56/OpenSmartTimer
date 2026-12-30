@@ -356,6 +356,10 @@ html[data-theme="light"] .settings-scroll > #settingsLockedNote { background: li
 .timer-workspace.awaiting-status .timer-dial { width: min(100%, 168px); }
 .timer-workspace.awaiting-status .dial-face { inset: 16px; }
 .timer-workspace.awaiting-status .safety-note { width: 86%; margin: 0; }
+/* On short screens the card already says the state is unconfirmed; the dial would push Unlock now off the first screen. */
+@media (max-height: 640px) {
+  .timer-workspace.awaiting-status .timer-dial { display: none; }
+}
 @media (min-width: 1240px) {
   .drawer-docked .drawer-unlock { display: none; }
   .drawer-docked .settings-backdrop { pointer-events: none; background: none; backdrop-filter: none; }
