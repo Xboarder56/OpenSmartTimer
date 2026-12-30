@@ -148,35 +148,115 @@ fixtures with example data only. Run `./scripts/check.sh web` and
 ## Releases
 
 1. Bump the version in the files listed above and write the changelog section
-   for timer owners (see below).
-2. Push the release source (a branch is enough) and let CI build it. A person
-   installs that run's `opensmarttimer-application-images` on the bench units,
-   qualifies them and commits the record
-   ([docs/qualification/](docs/qualification/README.md)). Docs are not build
-   inputs, so the record commit builds the same bytes.
-3. Push a `v<version>` tag. `release.yml` checks the tag against
-   `platformio.ini`, the changelog and the record, reruns CI, refuses images
-   that differ in any byte from the recorded ones, signs the two images with
-   the `UPDATE_SIGNING_KEY` secret and creates an unpublished **draft**.
-4. A person reviews the draft and publishes it in the GitHub UI.
-5. Publishing triggers `pages.yml`, which verifies the published files and
-   deploys the Bluetooth app and the signed update feed.
+   for timer owners (see "How release notes read" below).
+2. Open the release pull request and run CI on its branch head:
+   `gh workflow run ci.yml --ref <branch>`. CI does not run on branch pushes,
+   and a pull-request run builds GitHub's temporary merge commit, which can
+   never be qualified. A person installs that run's
+   `opensmarttimer-application-images` on the bench units, qualifies them and
+   commits the record ([docs/qualification/](docs/qualification/README.md)).
+   Docs are not build inputs, so the record commit builds the same bytes.
+3. Merge with a merge commit (squash and rebase are turned off: a carried
+   check names the branch commit, which a squash would orphan). Wait for the
+   CI run on `main` for that merge commit, download its images and check them
+   before tagging, because a tag cannot be taken back:
+   `python3 scripts/release/verify_qualification.py --images <dir>` (add
+   `--allow-pending --release-candidate` for a candidate). If the check
+   fails, merge `main` into the branch and go back to step 2.
+4. Push an annotated tag on that merge commit (see "Tags and releases").
+   `release.yml` checks the tag against `platformio.ini`, the changelog and
+   the record, reruns CI, refuses images that differ in any byte from the
+   recorded ones, signs the two images with the `UPDATE_SIGNING_KEY` secret
+   and creates an unpublished **draft**.
+5. A person reviews the draft and publishes it in the GitHub UI. A wording fix
+   found here is made in the draft's notes and, in the same words, in
+   `CHANGELOG.md` through a follow-up pull request. Never edit the file guide
+   below the notes.
+6. Publishing triggers `pages.yml`, which verifies the published files and
+   deploys the Bluetooth app and the signed update feed. The feed copies the
+   notes at that moment; editing them on GitHub later does not reach timers.
+   Check that `updates/<model>.json` on Pages has the notes and no
+   "Which file do I need?". Never re-run an older `pages.yml` run: it would
+   use that release's scripts on the newest release's notes.
 
-**The changelog is written for timer owners.** A version's `CHANGELOG.md`
-section is shown as-is in the update dialog on the timer page and in the
-Bluetooth app (up to 8 KB), and on the GitHub release page, at the moment
-someone decides whether to install. Write each entry as what changes for the
-person using the timer, in plain language:
+### Tags and releases
 
-- Say what they will notice and why it matters ("V2 now opens on time even if
-  its page is slow to answer"), not how it was built.
-- Leave out API paths, JSON field names, diagnostics keys, function names and
-  internal mechanisms; those belong in `docs/API.md` and the other guides.
-  Name a setting or button exactly as the interface shows it.
-- Mention integrations or diagnostics only when an owner would act on them,
-  in one plain sentence.
-- Keep a **Known limits** entry for anything an owner might run into, with
-  what to do about it.
+The release list is what owners see first, so keep it uniform and keep
+anything but releases out of it.
+
+- **One tag per release, on `main`.** Tag `v<version>` (stable) or
+  `v<version>-rc.<n>` (candidate), annotated, message
+  `OpenSmartTimer <version>`, on the merge commit from step 3. No other `v*`
+  tags (no test, `-dev`, `-beta` or build tags) and no branch named like a
+  release (`rc3`, `release-1.0.0`): release work goes on a `feat/` or `fix/`
+  branch, which GitHub deletes when its pull request merges.
+- **A pushed tag is permanent.** Rulesets let only admins create `v*` tags and
+  stop anyone moving or deleting one; never switch them off to reuse a tag.
+  - A transient failure (runner, network): re-run the failed `release.yml` run.
+  - An unpublished draft that is wrong only on GitHub (notes, a failed
+    upload): delete the draft and re-run the run; the tag stays as it is.
+  - Anything that needs different source: a new version. A candidate moves to
+    `-rc.<n+1>`; a stable version moves to the next patch (`1.2.1`) with its
+    own bump, changelog section, images and qualification record.
+- **Published releases are immutable** (repository setting, for releases
+  published from 2026-12-20; the four before it are not locked but are treated
+  the same). Files and tag never change; title and notes can still be edited.
+- **Let `release.yml` make the release.** It sets the title (the bare tag,
+  `v<version>`), the prerelease flag, the notes and the files. Do not create
+  releases or upload files by hand.
+- **Release page = changelog section + file guide.** The "Which file do I
+  need?" guide comes from `downloads_section()` in
+  `scripts/release/release_metadata.py` and follows a marker that
+  `stage_published_updates.py` cuts off, so it never reaches a timer. The two
+  copies of the marker and heading strings must stay identical, and a
+  changelog section may not contain either (the tag check refuses it).
+- **Never delete a published release, prereleases included.** Its source
+  archive is the AGPL source offer for images people may have installed.
+- **Keep experimental work out of the notes.** The native iOS app (`ios/`) is
+  not mentioned in `CHANGELOG.md` or any release notes until the maintainer
+  says it is ready.
+
+### How release notes read
+
+A version's `CHANGELOG.md` section is shown as-is in the update dialog on the
+timer page and in the Bluetooth app, and on the GitHub release page, at the
+moment someone decides whether to install. Most will read it on a phone.
+Write it to be scanned in under a minute, not read like a manual.
+`tests/protocol/changelog_style_test.py` enforces the limits below for every
+version after 1.1.0.
+
+- **Fixed sections, in this order:** `### New`, `### Improved`, `### Fixed`,
+  `### Known limits`. Leave out any that would be empty. Mark a model-only
+  change by starting the bullet with `V1:` or `V2:`.
+- **One change per bullet, one line, at most two sentences and 200 characters.**
+  Lead with what the owner notices, then why it matters if that is not
+  obvious. No paragraphs, wrapped lines or sub-bullets.
+- **At most 10 changes and 2,000 characters for the whole version.** List the
+  changes owners will notice most; the rest belong in the guides.
+- **Details live in the docs.** How a setting behaves in every case, edge
+  cases and safety caveats go in the owner guide, [docs/USING.md](docs/USING.md),
+  and the bullet links there. Keep a
+  safety warning short but keep it in the bullet.
+- **Plain words.** Name a setting or button exactly as the interface shows it,
+  in bold. Leave out API paths, JSON fields, diagnostics keys, function names
+  and internal mechanisms. Mention integrations or diagnostics only when an
+  owner would act on them.
+- **Known limits:** one bullet per limit, written as what happens and what to
+  do. "The known limits listed for 1.1.0 still apply." is enough for older
+  ones. A release with partial hardware checks says so in one Known limits
+  bullet that links its qualification record.
+
+For example, instead of a 950-character paragraph about the maximum timer length:
+
+```markdown
+### New
+
+- **Maximum timer length**: cap a countdown at anywhere from 1 minute to 24 hours. Raising it needs a Reset press ([details](docs/USING.md#maximum-timer-length)).
+
+### Known limits
+
+- V2 cannot join a network that offers only IPv6. Use a network with IPv4.
+```
 
 Every published release with a valid version tag, prereleases included, is
 offered to every timer of that model. There are no update channels.

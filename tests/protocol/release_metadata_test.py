@@ -114,6 +114,27 @@ class ReleaseMetadataTests(unittest.TestCase):
                           '[Parent](../outside.md)'):
             self.assertIn(unchanged, rendered)
 
+    def test_release_page_lists_which_file_each_model_needs(self):
+        section = release.downloads_section(VERSION, REPOSITORY, REVISION)
+        self.assertTrue(section.startswith(release.DOWNLOADS_MARKER))
+        for _, suffix, name, _ in release.TARGETS:
+            self.assertIn(f'| {name} | `OpenSmartTimer-{VERSION}-{suffix}.bin` |', section)
+        self.assertIn(f'https://github.com/{REPOSITORY}/blob/{REVISION}/docs/INSTALLATION.md', section)
+        for asset in ('SHA256SUMS', 'CRC32SUMS', 'BUILD.json', 'release.json', 'updates.json',
+                      '.elf', f'OpenSmartTimer-{VERSION}-Source-Materials.tar.gz', 'SOURCE-SHA256SUMS'):
+            self.assertIn(asset, section)
+        page = release.release_page_notes('- Change.\n', VERSION, REPOSITORY, REVISION)
+        self.assertEqual(page, '- Change.\n\n' + section)
+
+    def test_changelog_cannot_carry_the_file_guide(self):
+        changelog = self.root / 'CHANGELOG.md'
+        original = changelog.read_text()
+        for text in (release.DOWNLOADS_MARKER, release.DOWNLOADS_HEADING):
+            changelog.write_text(original.replace('- Candidate features.', '- Candidate features.\n\n' + text))
+            with self.assertRaisesRegex(ValueError, 'file guide'):
+                release.release_notes(TAG, self.root)
+        changelog.write_text(original)
+
     def test_crc_known_vector(self):
         path = self.root / 'vector.bin'
         path.write_bytes(b'123456789')

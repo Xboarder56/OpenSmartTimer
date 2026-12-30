@@ -44,6 +44,8 @@ def release_notes(tag: str, root: Path = ROOT) -> tuple[str, str]:
     index = matches[0]
     end = headings[index + 1].start() if index + 1 < len(headings) else len(changelog)
     notes = changelog[headings[index].end():end].strip()
+    if "opensmarttimer:downloads" in notes or DOWNLOADS_HEADING in notes:
+        raise ValueError("changelog section must not contain the release page file guide or its marker")
     if not re.search(r"(?m)^- \S", notes):
         raise ValueError("versioned changelog section must contain release notes, not only headings")
     return version, notes + "\n"
@@ -53,6 +55,40 @@ def read_regular(path: Path) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"missing or unsafe release file: {path.name}")
     return path.read_bytes()
+
+
+# Everything after this line on a release page is for people downloading
+# files. stage_published_updates.py cuts the body here, so the timer's update
+# dialog shows only the changelog section. Keep the two copies identical.
+DOWNLOADS_MARKER = "<!-- opensmarttimer:downloads (release page only, not sent to timers) -->"
+DOWNLOADS_HEADING = "### Which file do I need?"
+
+
+def downloads_section(version: str, repository: str, revision: str) -> str:
+    """The standard file guide appended to every release page."""
+    guide = f"https://github.com/{repository}/blob/{revision}/docs/INSTALLATION.md"
+    rows = "\n".join(f"| {name} | `OpenSmartTimer-{version}-{suffix}.bin` |"
+                     for _, suffix, name, _ in TARGETS)
+    return (f"{DOWNLOADS_MARKER}\n\n---\n\n{DOWNLOADS_HEADING}\n\n"
+            f"| Your timer | Download |\n| --- | --- |\n{rows}\n\n"
+            "Already running OpenSmartTimer? Your timer is offered the newest release under "
+            "**Settings → Firmware → Check for updates** on the timer page (on V2, also in the "
+            "Bluetooth app), so you do not need to download anything. To install by hand "
+            f"or for the first time, follow the [installation guide]({guide}).\n\n"
+            "The other files are for checking and rebuilding, not for installing:\n\n"
+            "- `SHA256SUMS`, `CRC32SUMS`: checksums of the images.\n"
+            "- `BUILD.json`, `release.json`: build and release details.\n"
+            "- `updates.json`: the signed update records the update feed is built from.\n"
+            "- `.elf` files: debug symbols for reading crash reports.\n"
+            f"- `OpenSmartTimer-{version}-Source-Materials.tar.gz` and `SOURCE-SHA256SUMS`: "
+            "the complete corresponding source for these images, as AGPL-3.0 requires. "
+            "GitHub's automatic \"Source code\" archives hold only this repository.\n")
+
+
+def release_page_notes(notes: str, version: str, repository: str, revision: str) -> str:
+    """What release.yml publishes: the changelog section, then the file guide."""
+    return (published_notes(notes, repository, revision).rstrip() + "\n\n"
+            + downloads_section(version, repository, revision))
 
 
 def published_notes(notes: str, repository: str, revision: str) -> str:
@@ -169,7 +205,7 @@ def main() -> int:
                 with (args.bundle / "release.json").open("x", encoding="utf-8") as output:
                     output.write(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
             verify_bundle(args.bundle, args.tag, args.repository, args.revision)
-            notes = published_notes(notes, args.repository, args.revision)
+            notes = release_page_notes(notes, version, args.repository, args.revision)
         if args.notes:
             with args.notes.open("x", encoding="utf-8") as output:
                 output.write(notes)

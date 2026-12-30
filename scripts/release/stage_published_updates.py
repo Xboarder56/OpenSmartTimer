@@ -32,6 +32,26 @@ def select(releases):
     return latest
 
 
+# Same literals as release_metadata.DOWNLOADS_MARKER and DOWNLOADS_HEADING.
+# A release page's file guide follows the marker; the update dialog on a timer
+# shows only the changelog. The heading is a second cut in case a hand edit on
+# GitHub damaged the marker.
+DOWNLOADS_MARKER = "<!-- opensmarttimer:downloads (release page only, not sent to timers) -->"
+DOWNLOADS_HEADING = "### Which file do I need?"
+GUIDE_FALLBACK = re.compile(r"\r?\n---[ \t]*\r?\n(?:[ \t]*\r?\n)*" + re.escape(DOWNLOADS_HEADING))
+
+
+def owner_notes(body):
+    notes, marker, _ = body.rpartition(DOWNLOADS_MARKER)
+    if not marker:
+        match = GUIDE_FALLBACK.search(body)
+        if not match:
+            return body
+        notes = body[:match.start()]
+    notes = notes.rstrip()
+    return notes + "\n" if notes else ""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
@@ -43,7 +63,7 @@ def main():
     data = subprocess.check_output(['gh', 'api', '--paginate', '--slurp',
                                    f'repos/{repo}/releases?per_page=100'], text=True)
     releases = [{'tagName': r['tag_name'], 'isPrerelease': r['prerelease'],
-                 'isDraft': r['draft'],'notes':r.get('body') or ''} for page in json.loads(data) for r in page]
+                 'isDraft': r['draft'],'notes':owner_notes(r.get('body') or '')} for page in json.loads(data) for r in page]
     release=select(releases)
     tag=release['tagName']
     bundle=args.downloads/tag
