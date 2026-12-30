@@ -1,4 +1,4 @@
-"""Simplified Chinese for the relay's own pages (landing, setup and admin).
+"""Simplified Chinese for the relay's own pages (landing, setup, admin and owner).
 
 These pages load the timer's shared ``i18n.js``; this script supplies the
 strings only they use, so the firmware's embedded translation table does not
@@ -161,5 +161,40 @@ PAGE_STRINGS_JS = r"""window.SmartTimerPageStrings = Object.freeze({
   "Updated {count} min ago.": "{count} 分钟前更新。",
   "Updated {count} hour ago.": "{count} 小时前更新。",
   "Updated {count} hours ago.": "{count} 小时前更新。",
+  "Smart Timer relay": "Smart Timer 中继",
+  "Connect your timers": "连接您的计时器",
+  "Sign in to get your setup code and manage the timers you connected to this relay.": "登录以获取设置码，并管理连接到此中继的计时器。",
+  "Sign in with": "登录方式：",
+  "No account? Ask whoever runs this relay for a setup code.": "没有账户？请向中继管理员索取设置码。",
+  "Your timers": "您的计时器",
+  "Sign out": "退出登录",
+  "Paste it on each timer under Device settings → Remote sharing. Creating a code replaces your previous one; timers already connected stay connected.": "请在每个计时器的“设备设置 → 远程共享”中粘贴此码。新码会替换旧码；已连接的计时器不受影响。",
+  "Create setup code": "创建设置码",
+  "Create a new code": "创建新码",
+  "Keep it private. Anyone with this code can connect a timer to your account.": "请保密。持有此码的人可将计时器连接到您的账户。",
+  "Copy code": "复制设置码",
+  "Copied": "已复制",
+  "Press Ctrl+C to copy": "按 Ctrl+C 复制",
+  "Connected timers": "已连接的计时器",
+  "{count} timer of {limit}": "{count} 个计时器，上限 {limit} 个",
+  "{count} timers of {limit}": "{count} 个计时器，上限 {limit} 个",
+  "Never connected": "从未连接",
+  "Seen just now": "刚刚在线",
+  "Seen {count} min ago": "{count} 分钟前在线",
+  "Seen {count} hours ago": "{count} 小时前在线",
+  "Seen {count} days ago": "{count} 天前在线",
+  "Offline": "离线",
+  "Confirm remove": "确认移除",
+  "No timers yet. Create a setup code and paste it on your timer page.": "尚无计时器。请创建设置码并粘贴到计时器页面。",
+  "Sign-in did not complete. Try again.": "登录未完成，请重试。",
+  "Your account is not allowed to use this relay. Ask its operator.": "您的账户无权使用此中继，请联系管理员。",
+  "Your access to this relay was removed. Ask its operator.": "您的中继访问权限已被撤销，请联系管理员。",
+  "The sign-in service is not reachable right now. Try again shortly.": "登录服务暂时无法访问，请稍后重试。",
+  "Too many sign-in attempts. Wait a minute and try again.": "登录尝试过多，请等待一分钟后重试。",
+  "Something went wrong (HTTP {status}).": "操作失败（HTTP {status}）。",
+  "Something went wrong": "发生错误",
+  "Done": "完成",
+  "Name": "名称",
+  "Status": "状态",
 });
 """

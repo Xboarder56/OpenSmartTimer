@@ -4,11 +4,13 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const i18nSource = readFileSync(new URL('../../web/i18n.js', import.meta.url), 'utf8');
+// The Bluetooth app loads its own strings before the shared translator.
+const clientStringsSource = readFileSync(new URL('../../bluetooth-app/client-strings.js', import.meta.url), 'utf8');
 const webSource = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8');
 
 // Minimal DOM contract for the actual shared translator. Real browser layout,
 // focus, SSE and offline tests supplement this dependency-free CI regression.
-function languageHarness({ language = 'en', storageFails = false } = {}) {
+function languageHarness({ language = 'en', storageFails = false, clientStrings = false } = {}) {
   let observer;
   class Element {
     constructor({ literal = false, attrs = {}, children = [] } = {}) {
@@ -67,6 +69,7 @@ function languageHarness({ language = 'en', storageFails = false } = {}) {
       record(record) { if (this.active) this.records.push(record); }
       takeRecords() { const records = this.records; this.records = []; return records; }
     } });
+  if (clientStrings) vm.runInContext(clientStringsSource, context);
   vm.runInContext(i18nSource, context);
   return { i18n: window.SmartTimerI18n, heading, dynamic, literal, input, document,
     changes: () => changes };
@@ -100,7 +103,7 @@ test('initial Chinese, blocked storage, dynamic replacements and pending DOM upd
 });
 
 test('Bluetooth settings translations cover management labels and preserve device values across language changes', () => {
-  const h = languageHarness({ language: 'zh-Hans' });
+  const h = languageHarness({ language: 'zh-Hans', clientStrings: true });
   for (const key of ['Timer settings', 'Approved devices', 'Pair device', 'Nearby networks', 'Network name',
     'Password', 'Forget Wi-Fi', 'Access point name', 'Access point password', 'Timer name', 'Restart timer',
     'Rename', 'Approved', 'New device name (optional)', 'Install update over Bluetooth', 'Rename approved device']) {
@@ -131,7 +134,7 @@ function freshnessHarness() {
     updateControls: () => { context.controlsUpdated++; },
     now: 0, status: null, online: false, receivedAt: 0, statusFreshnessMs: 25000,
     pageStartedAt: 0, connectionFailed: false, busy: false, liveSuspended: false,
-    liveOpen: false, fallbacks: 0, controlsUpdated: 0 });
+    liveOpen: false, fallbacks: 0, controlsUpdated: 0, unconfirmed: 0 });
   vm.runInContext(webSource.slice(webSource.indexOf('  function statusIsFresh('),
     webSource.indexOf('  function formatTime(')), context);
   return { context, $, fresh: () => context.statusIsFresh(), update: () => context.updateConnectionHealth() };
@@ -200,6 +203,6 @@ test('Recent activity labels the owner-setting events and quotes a reported clie
     const named = label({ type: 'max_duration_changed', value_ms: 3600000, client: "EOM $& $' plugin" });
     assert.ok(named.endsWith(zh ? ' · 客户端自称“EOM $& $\' plugin”' : ' · reported by “EOM $& $\' plugin”'), named);
     assert.equal(label({ type: 'device_renamed' }).includes('“'), false);
-    assert.equal(i18n.text('Join {ssid}?', { ssid: '$1$$' }), zh ? '连接到 $1$$？' : 'Join $1$$?');
+    assert.equal(i18n.text('Opens at {time}', { time: '$1$$' }), zh ? '将在 $1$$ 解锁' : 'Opens at $1$$');
   }
 });

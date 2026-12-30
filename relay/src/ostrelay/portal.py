@@ -30,6 +30,7 @@ from . import db, owners, ws
 from .admin import setup_code_for
 from .admin_page import PAGE_CSP, PAGES_CSS, THEME_JS, page_head
 from .config import settings
+from .page_strings import PAGE_STRINGS_JS
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -405,7 +406,8 @@ PORTAL_CSS = PAGES_CSS + r"""
 
 PORTAL_PAGE = page_head("Your timers", "/owner/assets/portal.css", "Smart Timer relay", "@HOST@",
                         '<button id="signOut" class="secondary hidden" type="button">Sign out</button>',
-                        body_class="signed-out owner-page", language=True) + """
+                        body_class="signed-out owner-page", language=True,
+                        strings="/owner/assets/strings.js") + """
   <section id="signIn" class="signin hidden">
     <div class="signin-card">
       <span class="brand-mark" aria-hidden="true">
@@ -460,6 +462,12 @@ def portal_page() -> HTMLResponse:
 def portal_script() -> Response:
     _require_enabled()
     return Response(PORTAL_JS, media_type="text/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/owner/assets/strings.js", include_in_schema=False)
+def portal_strings() -> Response:
+    _require_enabled()
+    return Response(PAGE_STRINGS_JS, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/owner/assets/portal.css", include_in_schema=False)

@@ -81,6 +81,7 @@ def test_partner_shared_styles_and_translations_match_local_ui():
     root = Path(__file__).resolve().parents[2]
     assert (root / "relay/spa/timer-ui.css").read_bytes() == (root / "web/styles.css").read_bytes()
     assert (root / "relay/spa/i18n.js").read_bytes() == (root / "web/i18n.js").read_bytes()
+    assert (root / "relay/spa/client-strings.js").read_bytes() == (root / "bluetooth-app/client-strings.js").read_bytes()
 
 
 def test_owner_session_capacity_is_atomic_and_expired_rows_are_reclaimed(fresh_db, monkeypatch):

@@ -49,6 +49,8 @@ const server=http.createServer((req,res)=>{
    await page.route('https://api.github.com/repos/example-owner/OpenSmartTimer/releases?per_page=1',route=>route.fulfill({status:name==='wifi'?404:200,contentType:'application/json',body:name==='wifi'?'{"message":"Not Found"}':'[]'}));
    await page.goto(url);await page.locator('#settingsOpen').click();
    if(name==='bluetooth')await page.evaluate(()=>window.showTestBLESettings());
+   // The timer page groups Settings into rows; open the Firmware row first.
+   if(name==='wifi')await page.locator('#firmwareSection > summary').click();
    await page.locator('[data-update-check]').scrollIntoViewIfNeeded();
    await page.locator('[data-update-check]').click();
    await page.waitForFunction(()=>document.querySelector('[data-update-message]').textContent==='No updates available.');

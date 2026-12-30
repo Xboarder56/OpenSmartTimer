@@ -37,9 +37,7 @@
       <section class="status-strip" aria-label="Timer status">
         <div class="status-primary">
           <span id="stateBadge" class="badge">Connecting</span>
-          <button id="sharedBadge" class="badge shared hidden" type="button" aria-label="Remote sharing is active. Open its settings.">SHARED</button>
           <button id="relayStatusBadge" class="badge relay hidden" type="button" aria-live="polite">RELAY ONLINE</button>
-          <span id="stateTitle">Waiting for timer status</span>
         </div>
         <button id="connectionShortcut" class="connection" type="button" aria-label="Open network settings" aria-live="polite"><span id="connectionDot"></span><span id="connectionText">Connecting</span></button>
       </section>
@@ -49,7 +47,7 @@
           <strong id="connectionWarningTitle">Connection lost</strong>
           <p id="connectionWarningMessage">Reconnect to the timer to confirm its state. Use the physical emergency release if needed.</p>
         </div>
-        <button id="connectionRetry" class="secondary" type="button">Retry</button>
+        <button id="connectionRetry" class="secondary" type="button">Check again</button>
       </section>
 
       <section id="updateNotice" class="onboarding-banner update-notice hidden" aria-labelledby="updateNoticeTitle">
@@ -79,22 +77,7 @@
         <div><span class="eyebrow">Firmware update</span><strong id="downloadTitle">Firmware update in progress</strong><p>The timer is installing an update and restarts when it finishes. Starting a timer is unavailable until then.</p></div>
       </section>
 
-      <section id="durationLimitBanner" class="onboarding-banner duration-limit-banner hidden" role="alert" aria-labelledby="durationLimitTitle">
-        <div class="onboarding-icon" aria-hidden="true">!</div>
-        <div><span class="eyebrow">Duration limit</span><strong id="durationLimitTitle">Maximum lock duration reached</strong><p></p></div>
-      </section>
-
-      <section id="appView" class="timer-workspace">
-        <aside class="control-rail left-rail hidden" aria-label="Deduct time" data-session-only data-unsealed-only>
-          <div class="rail-group">
-            <div class="rail-caption">Deduct time</div>
-            <button class="adjust-button minus" data-adjust="-3600000" type="button"><span>−</span>1 hr</button>
-            <button class="adjust-button minus" data-adjust="-1800000" type="button"><span>−</span>30 min</button>
-            <button class="adjust-button minus" data-adjust="-300000" type="button"><span>−</span>5 min</button>
-            <button class="adjust-button minus" data-adjust="-60000" type="button"><span>−</span>1 min</button>
-          </div>
-        </aside>
-
+      <section id="appView" class="timer-workspace awaiting-status">
         <form id="startForm" class="timer-center">
           <div id="timerDial" class="timer-dial" aria-label="Timer">
             <div class="dial-progress" aria-hidden="true"></div>
@@ -133,6 +116,7 @@
                 <button class="preset-button" data-preset="60" type="button"><strong>60</strong><span>min</span></button>
                 <button id="resetDuration" class="preset-button reset-preset" type="button"><span class="reset-icon" aria-hidden="true"></span><span>Reset</span></button>
               </div>
+              <p class="limit-note hidden" data-max-note></p>
             </div>
             <div class="setup-actions">
               <label class="mode-switch">
@@ -170,15 +154,13 @@
           <p id="actionError" class="form-error" role="alert"></p>
         </form>
 
-        <aside class="control-rail right-rail hidden" aria-label="Add time" data-session-only data-unsealed-only>
-          <div class="rail-group">
-            <div class="rail-caption">Add time</div>
-            <button class="adjust-button plus" data-adjust="3600000" type="button"><span>+</span>1 hr</button>
-            <button class="adjust-button plus" data-adjust="1800000" type="button"><span>+</span>30 min</button>
-            <button class="adjust-button plus" data-adjust="300000" type="button"><span>+</span>5 min</button>
-            <button class="adjust-button plus" data-adjust="60000" type="button"><span>+</span>1 min</button>
-          </div>
-        </aside>
+        <div class="adjust-card hidden" data-session-only data-unsealed-only>
+          <div class="setup-label">Deduct time</div>
+          <div class="adjust-row"><button class="adjust-button minus" data-adjust="-60000" type="button"><span>−</span>1 min</button><button class="adjust-button minus" data-adjust="-300000" type="button"><span>−</span>5 min</button><button class="adjust-button minus" data-adjust="-1800000" type="button"><span>−</span>30 min</button><button class="adjust-button minus" data-adjust="-3600000" type="button"><span>−</span>1 hr</button></div>
+          <div class="setup-label">Add time</div>
+          <div class="adjust-row"><button class="adjust-button plus" data-adjust="60000" type="button"><span>+</span>1 min</button><button class="adjust-button plus" data-adjust="300000" type="button"><span>+</span>5 min</button><button class="adjust-button plus" data-adjust="1800000" type="button"><span>+</span>30 min</button><button class="adjust-button plus" data-adjust="3600000" type="button"><span>+</span>1 hr</button></div>
+          <p class="limit-note hidden" data-max-note></p>
+        </div>
       </section>
 
       <footer class="device-footer">
@@ -202,34 +184,41 @@
         </button>
       </header>
       <div class="settings-scroll">
-        <section class="settings-section appearance-section" aria-label="Appearance">
-          <h3>Appearance</h3>
-          <div class="palette-options" role="group" aria-label="Color theme">
-            <button type="button" data-palette-choice="purple" aria-pressed="true">Purple</button>
-            <button type="button" data-palette-choice="slate" aria-pressed="false">Slate</button>
-            <button type="button" data-palette-choice="teal" aria-pressed="false">Teal</button>
+        <div id="settingsLockedNote" class="mode-callout hidden"><span role="status">Settings can be changed only while the timer is unlocked.</span><button id="drawerUnlock" class="release-action drawer-unlock hidden" type="button">Unlock now</button><p id="drawerError" class="form-error drawer-error" role="alert"></p></div>
+        <h3 class="settings-group">Safety</h3>
+        <dl class="settings-section settings-status"><div><dt>Emergency input</dt><dd id="emergencyInput">—</dd></div></dl>
+        <details class="settings-section session-controls-section" open>
+          <summary><h3>Session controls</h3></summary>
+          <p class="helper">Choose which controls a session may use. This applies to this page, Bluetooth, the local API and share links, and can be changed only while the timer is open.</p>
+          <div class="session-control-switches">
+            <label class="mode-switch" for="allowPauseToggle">
+              <input id="allowPauseToggle" type="checkbox" role="switch" checked>
+              <span class="switch-track" aria-hidden="true"><span></span></span>
+              <span><strong>Allow pause</strong><small>A paused session keeps the lock engaged until someone resumes or ends it</small></span>
+            </label>
+            <label class="mode-switch" for="allowLockToggle">
+              <input id="allowLockToggle" type="checkbox" role="switch" checked>
+              <span class="switch-track" aria-hidden="true"><span></span></span>
+              <span><strong>Allow locking controls</strong><small>Locked controls cannot be undone in software until the timer opens</small></span>
+            </label>
           </div>
-          <p class="helper">Saved in this browser only.</p>
-        </section>
-        <section class="details-card">
-          <div class="section-heading"><div><span class="eyebrow">Status</span><h3>Device information</h3></div></div>
-          <dl>
-            <div><dt>Address</dt><dd id="panelDeviceAddress">—</dd></div>
-            <div><dt>Local AP</dt><dd id="apName">—</dd></div>
-            <div><dt>AP security</dt><dd><span id="apSecurityBadge" class="network-security open">OPEN AP</span></dd></div>
-            <div><dt>AP clients</dt><dd id="apClients">—</dd></div>
-            <div><dt>Connection mode</dt><dd id="wifiState">—</dd></div>
-            <div><dt id="activeNetworkLabel">Active network</dt><dd id="connectedSsid" data-i18n-literal>—</dd></div>
-            <div><dt>Signal</dt><dd id="wifiSignal">—</dd></div>
-            <div><dt>Emergency input</dt><dd id="emergencyInput">—</dd></div>
-            <div><dt>Firmware</dt><dd id="firmwareVersion">—</dd></div>
-            <div><dt>Device ID</dt><dd id="deviceId">—</dd></div>
-            <div><dt>Wi-Fi MAC</dt><dd id="deviceMac">—</dd></div>
-          </dl>
-        </section>
-
-        <section id="networkSection" class="settings-section network-section">
-          <div class="form-heading"><div><span class="eyebrow">Connection mode</span><h3>Network setup</h3></div></div>
+          <p id="sessionControlsMessage" class="helper" role="status" aria-live="polite"></p>
+        </details>
+        <details class="settings-section">
+          <summary><h3>Maximum timer length</h3><span id="maxDurationValue" class="summary-value">—</span></summary>
+          <form id="maxDurationForm">
+            <p class="helper">The most time the countdown can hold, whether set from a page, app or share link. Adding time later and pausing can still keep the lock closed for longer. Change it only while unlocked; raising it needs a short Reset press.</p>
+            <div class="relay-custom">
+              <label for="maxDurationHours">Hours<input id="maxDurationHours" type="number" inputmode="numeric" min="0" max="24" step="1" value="24"></label>
+              <label for="maxDurationMinutes">Minutes<input id="maxDurationMinutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
+            </div>
+            <button id="maxDurationButton" class="secondary wide" type="submit">Save maximum</button>
+            <p id="maxDurationMessage" class="update-status" role="status" aria-live="polite"></p>
+          </form>
+        </details>
+        <h3 class="settings-group">Connections</h3>
+        <details id="networkSection" class="settings-section network-section">
+          <summary><h3>Network</h3><span id="wifiState" class="summary-value">—</span></summary>
           <fieldset class="mode-selector-fieldset">
             <legend class="visually-hidden">Connection mode</legend>
             <div class="mode-selector">
@@ -298,57 +287,11 @@
             <p id="wifiMessage" class="helper" role="status"></p>
           </form>
           </div>
-        </section>
-
-        <section class="settings-section">
-          <form id="deviceNameForm">
-            <span class="eyebrow">Identity</span><h3>Device name</h3>
-            <p class="helper">Changes the interface name and <code>.local</code> hostname. It also changes the setup network when generated AP naming is enabled. The device restarts after saving.</p>
-            <label class="field-label" for="deviceName">Display name</label>
-            <input id="deviceName" name="name" maxlength="32" pattern="[ -~]{1,32}" autocomplete="off" required>
-            <p class="helper">Use 1–32 printable English/ASCII characters.</p>
-            <p id="deviceHostname" class="helper">Hostname: smarttimer.local</p>
-            <button id="deviceNameButton" class="secondary wide" type="submit">Save name &amp; restart</button>
-            <p id="deviceNameMessage" class="helper" role="status"></p>
-          </form>
-        </section>
-
-        <section class="settings-section session-controls-section">
-          <div class="form-heading"><div><span class="eyebrow">Safety</span><h3>Session controls</h3></div></div>
-          <p class="helper">Choose which controls a session may use. This applies to this page, Bluetooth, the local API and share links, and can be changed only while the timer is open.</p>
-          <div class="session-control-switches">
-            <label class="mode-switch" for="allowPauseToggle">
-              <input id="allowPauseToggle" type="checkbox" role="switch" checked>
-              <span class="switch-track" aria-hidden="true"><span></span></span>
-              <span><strong>Allow pause</strong><small>A paused session keeps the lock engaged until someone resumes or ends it</small></span>
-            </label>
-            <label class="mode-switch" for="allowLockToggle">
-              <input id="allowLockToggle" type="checkbox" role="switch" checked>
-              <span class="switch-track" aria-hidden="true"><span></span></span>
-              <span><strong>Allow locking controls</strong><small>Locked controls cannot be undone in software until the timer opens</small></span>
-            </label>
-          </div>
-          <p id="sessionControlsMessage" class="helper" role="status" aria-live="polite"></p>
-        </section>
-
-        <section class="settings-section">
-          <form id="maxDurationForm">
-            <span class="eyebrow">Safety</span><h3>Maximum timer length</h3>
-            <p class="helper">The most time the countdown can hold, whether set from a page, app or share link. Adding time later and pausing can still keep the lock closed for longer. Change it only while unlocked; raising it needs a short Reset press.</p>
-            <div class="relay-custom">
-              <label for="maxDurationHours">Hours<input id="maxDurationHours" type="number" inputmode="numeric" min="0" max="24" step="1" value="24"></label>
-              <label for="maxDurationMinutes">Minutes<input id="maxDurationMinutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
-            </div>
-            <button id="maxDurationButton" class="secondary wide" type="submit">Save maximum</button>
-            <p id="maxDurationMessage" class="update-status" role="status" aria-live="polite"></p>
-          </form>
-        </section>
-
-        <section id="bluetoothSection" class="settings-section bluetooth-section hidden">
-          <div class="form-heading"><div><span class="eyebrow">Wireless control</span><h3>Bluetooth</h3></div></div>
+        </details>
+        <details id="bluetoothSection" class="settings-section bluetooth-section hidden">
+          <summary><h3>Bluetooth</h3><span id="bluetoothState" class="summary-value">Off</span></summary>
           <p class="helper">Approve up to three apps for control without Wi-Fi. Only one app can connect at a time; disconnect it before switching devices.</p>
           <dl class="diagnostics-list bluetooth-list">
-            <div><dt>Bluetooth state</dt><dd id="bluetoothState">Off</dd></div>
             <div><dt>Pairing status</dt><dd id="bluetoothPairingStatus">None</dd></div>
             <div><dt>Paired devices</dt><dd id="bluetoothAppCount">0 / 3</dd></div>
             <div id="bluetoothPairingRemainingRow" class="hidden"><dt>Pairing window</dt><dd id="bluetoothPairingRemaining">—</dd></div>
@@ -392,10 +335,10 @@
             <p class="helper">Five invalid authentication attempts across reconnects pause Bluetooth connections for 30 seconds. A valid saved app clears the failure count after the delay.</p>
           </details>
           <p id="bluetoothMessage" class="helper" role="status"></p>
-        </section>
-
-        <section id="relaySection" class="settings-section relay-section hidden">
-          <div class="form-heading"><div><span class="eyebrow">Experimental</span><h3>Remote sharing</h3></div><span id="relayBadge" class="local-badge inactive">OFF</span></div>
+        </details>
+        <details id="relaySection" class="settings-section relay-section hidden">
+          <summary><h3>Remote sharing</h3><span id="relayBadge" class="local-badge inactive">OFF</span></summary>
+          <span class="eyebrow">Experimental</span>
           <p class="helper">Share time-limited control links through a relay server you trust. A partner can start, pause, add time, unlock and lock the controls. Once controls are locked, this page cannot unlock either. Sharing is not a way to release.</p>
           <dl class="diagnostics-list relay-list">
             <div><dt>Relay</dt><dd id="relayState">Off</dd></div>
@@ -493,16 +436,43 @@
             <button id="relayForgetButton" class="quiet-action bluetooth-revoke" type="button">Forget relay</button>
           </div>
           <p id="relayMessage" class="helper" role="status"></p>
-        </section>
-
-        <section class="settings-section event-section">
-          <div class="form-heading"><div><span class="eyebrow">Current boot</span><h3>Recent activity</h3></div><button id="eventsRefresh" class="text-button" type="button">Refresh</button></div>
+        </details>
+        <h3 class="settings-group">Timer</h3>
+        <details class="settings-section">
+          <summary><h3>Device name</h3><span id="deviceNameValue" class="summary-value" data-i18n-literal>—</span></summary>
+          <form id="deviceNameForm">
+            <p class="helper">Changes the interface name and <code>.local</code> hostname. It also changes the setup network when generated AP naming is enabled. The device restarts after saving.</p>
+            <label class="field-label" for="deviceName">Display name</label>
+            <input id="deviceName" name="name" maxlength="32" pattern="[ -~]{1,32}" autocomplete="off" required>
+            <p class="helper">Use 1–32 printable English/ASCII characters.</p>
+            <p id="deviceHostname" class="helper">Hostname: smarttimer.local</p>
+            <button id="deviceNameButton" class="secondary wide" type="submit">Save name &amp; restart</button>
+            <p id="deviceNameMessage" class="helper" role="status"></p>
+          </form>
+        </details>
+        <details class="settings-section details-card">
+          <summary><h3>Device information</h3></summary>
+          <dl>
+            <div><dt>Address</dt><dd id="panelDeviceAddress">—</dd></div>
+            <div><dt>Local AP</dt><dd id="apName">—</dd></div>
+            <div><dt>AP security</dt><dd><span id="apSecurityBadge" class="network-security open">OPEN AP</span></dd></div>
+            <div><dt>AP clients</dt><dd id="apClients">—</dd></div>
+            <div><dt id="activeNetworkLabel">Active network</dt><dd id="connectedSsid" data-i18n-literal>—</dd></div>
+            <div><dt>Signal</dt><dd id="wifiSignal">—</dd></div>
+            <div><dt>Firmware</dt><dd id="firmwareVersion">—</dd></div>
+            <div><dt>Device ID</dt><dd id="deviceId">—</dd></div>
+            <div><dt>Wi-Fi MAC</dt><dd id="deviceMac">—</dd></div>
+          </dl>
+        </details>
+        <details class="settings-section event-section">
+          <summary><h3>Recent activity</h3></summary>
+          <button id="eventsRefresh" class="text-button section-refresh" type="button">Refresh</button>
           <ol id="eventTimeline" class="event-timeline"><li class="event-empty">No activity loaded yet.</li></ol>
           <p id="eventsMessage" class="helper" role="status"></p>
-        </section>
-
-        <section class="settings-section diagnostics-section">
-          <div class="form-heading"><div><span class="eyebrow">Support</span><h3>Diagnostics</h3></div><button id="diagnosticsRefresh" class="text-button" type="button">Refresh</button></div>
+        </details>
+        <details class="settings-section diagnostics-section">
+          <summary><h3>Diagnostics</h3></summary>
+          <button id="diagnosticsRefresh" class="text-button section-refresh" type="button">Refresh</button>
           <div class="maintenance-actions">
             <button id="identifyButton" class="secondary" type="button">Identify LED</button>
             <button id="restartButton" class="secondary" type="button">Restart device</button>
@@ -529,13 +499,9 @@
           </dl>
           <button id="diagnosticsCopy" class="quiet-action wide" type="button">Copy diagnostics JSON</button>
           <p id="diagnosticsMessage" class="helper" role="status"></p>
-        </section>
-
-        <section class="settings-section update-section">
-          <div class="form-heading"><div><span class="eyebrow">Updates</span><h3>Firmware</h3></div></div>
-          <dl class="update-facts">
-            <div><dt>Installed version</dt><dd id="updateVersion">—</dd></div>
-          </dl>
+        </details>
+        <details id="firmwareSection" class="settings-section update-section">
+          <summary><h3>Firmware</h3><span id="updateVersion" class="summary-value">—</span></summary>
           <div id="otaArmMessage" class="update-arm" data-state="locked"><strong role="status" data-update-arm-title>Updates are locked</strong><span data-update-arm-detail>Briefly press Reset on the unlocked timer to allow an update for five minutes.</span></div>
           <div id="otaUnverifiedScope" class="firmware-danger hidden" role="alert"><strong>Unverified firmware allowed</strong><span>The product marker and known-vendor allowlist will be bypassed for one upload. Header, size, and CRC checks still apply, but they cannot prove the firmware is safe for this hardware.</span></div>
           <div id="githubUpdates" class="update-block">
@@ -571,6 +537,15 @@
             <div class="firmware-scope"><strong>Use one device for AP updates</strong><span>For the most reliable upload, disconnect other phones and tablets from the timer Wi-Fi until it restarts. Other open control pages automatically back off during the update.</span></div>
             <div class="firmware-scope firmware-recovery"><strong>Advanced rollback recovery</strong><span>While the normal update window is active, press and release the Reset button again to allow one otherwise-unrecognized application image for this hardware model. A triple blue flash indicates this mode. Use it only when you have verified the image source and hardware layout.</span></div>
           </details>
+        </details>
+        <h3 class="settings-group">This browser</h3>
+        <section class="settings-section appearance-section" aria-label="Appearance">
+          <div class="palette-options" role="group" aria-label="Color theme">
+            <button type="button" data-palette-choice="purple" aria-pressed="true">Purple</button>
+            <button type="button" data-palette-choice="slate" aria-pressed="false">Slate</button>
+            <button type="button" data-palette-choice="teal" aria-pressed="false">Teal</button>
+          </div>
+          <p class="helper">Saved in this browser only.</p>
         </section>
 
         <p class="access-note"><strong>AP security is not API authentication.</strong> A WPA2 password protects direct access to the setup AP, but anyone who can reach the timer through your local network can use its controls. Use a trusted or isolated IoT network.</p>

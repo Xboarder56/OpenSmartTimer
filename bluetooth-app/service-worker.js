@@ -1,10 +1,10 @@
 // The Pages builder replaces this with a digest of the complete published shell.
-const APP_VERSION = 'development-v17';
+const APP_VERSION = 'development-v18';
 const CACHE_PREFIX = 'smart-timer-bluetooth:' + self.registration.scope + ':';
 const CACHE_NAME = CACHE_PREFIX + APP_VERSION;
 const APP_SHELL = [
   './', './index.html', './app.css', './app.js', './ble-transport.mjs', './ble-management.mjs',
-  './icon.svg', './manifest.webmanifest', '../web/styles.css', '../web/i18n.js', '../web/appearance.js', '../web/updates.js',
+  './icon.svg', './manifest.webmanifest', './client-strings.js', '../web/styles.css', '../web/i18n.js', '../web/appearance.js', '../web/updates.js',
 ];
 const shellUrls = new Set(APP_SHELL.map(path => new URL(path, self.registration.scope).href));
 

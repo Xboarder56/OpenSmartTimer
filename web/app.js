@@ -37,6 +37,7 @@
   // The page may install: a Reset press, or the saved "without press" setting.
   const otaReady = (current = status) => Boolean(current && (current.ota_armed || current.ota_without_press));
   let bluetoothPairPollHandle = 0;
+  const NO_ANSWER = 'The timer did not answer your last command. Check the time shown before sending it again.';
   const relayMessages = {
     timer_active: 'Unlock the timer first. This relay change needs an open timer.',
     bluetooth_active: 'Remote sharing is paused while a Bluetooth app is connected or pairing. Try again after it disconnects.',
@@ -115,7 +116,17 @@
   let confirmResolve = null;
   let reconnectHost = '192.168.4.1';
   let toastHandle = 0;
-  let durationLimitHandle = 0;
+  // When a timer command went unanswered (0: none). A status read started
+  // after that moment clears it. Releases still waiting for an answer:
+  let unconfirmed = 0;
+  let releasing = 0;
+  // When the "did not answer" line was shown, and when the event stream opened.
+  let noAnswerShownAt = 0;
+  let liveOpenedAt = 0;
+  // Wide enough that the drawer sits beside the session buttons: while a
+  // session runs it is not modal there, so Unlock now stays pressable.
+  const wideDrawer = window.matchMedia('(min-width: 1240px)');
+  let drawerDocked = false;
   let colorTheme = 'dark';
   // SSE publishes a full snapshot at least every 15 seconds. Allow jitter;
   // freshness is based on device data, not internet reachability/onLine.
@@ -136,6 +147,8 @@
   function setText(id, value) {
     const element = $(id);
     if (element.textContent !== value) element.textContent = value;
+    // The modal drawer hides the page's error line; it carries a copy.
+    if (id === 'actionError') setText('drawerError', value);
   }
 
   // "IP / name.local": break between the parts, never inside a hostname.
@@ -194,16 +207,9 @@
     return minutes % 60 ? t('{hours} hr {minutes} min', { hours, minutes: minutes % 60 }) : t('{hours} hr', { hours });
   };
 
+  // The timer refused, or a value was held at the maximum: one inline line.
   function showDurationLimit() {
-    clearTimeout(durationLimitHandle);
-    setText('durationLimitTitle', t('Maximum lock duration reached'));
-    $('durationLimitBanner').querySelector('p').textContent =
-      t('The lock duration cannot exceed {duration}.', { duration: maxDurationText() });
-    $('durationLimitBanner').classList.remove('hidden');
-    setText('actionError', '');
-    durationLimitHandle = setTimeout(() => {
-      $('durationLimitBanner').classList.add('hidden');
-    }, 6000);
+    setText('actionError', t('The lock duration cannot exceed {duration}.', { duration: maxDurationText() }));
   }
 
   async function request(path, options = {}) {
@@ -251,12 +257,18 @@
     return ((~crc) >>> 0).toString(16).padStart(8, '0');
   }
 
-  async function mutate(path, values = {}, method = 'POST') {
+  async function mutate(path, values = {}, method = 'POST', signal) {
     return request(path, {
       method,
+      signal,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: formBody(values),
     });
+  }
+
+  // Commands and status reads give up after 10 s where the browser supports it.
+  function requestTimeout() {
+    return window.AbortSignal && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(10000) : undefined;
   }
 
   function timerMutation(path, values = {}) {
@@ -265,13 +277,21 @@
       ...values,
       operation_id: `${status && status.boot_id ? status.boot_id : 'boot'}-${Date.now().toString(36)}-${mutationSequence}`,
     };
-    if (status && status.boot_id) {
+    // A release fails open: it carries the boot and session conditions only
+    // when the status it was pressed on is current (fresh, no command left
+    // unanswered, not open). Otherwise the last-known session may be gone
+    // (an unanswered Start, another client) and the timer would refuse it.
+    const conditioned = path !== '/api/v1/timer/release' ||
+      Boolean(statusIsFresh() && !unconfirmed && status.state !== 'open');
+    if (conditioned && status && status.boot_id) {
       mutationValues.if_boot_id = status.boot_id;
     }
-    if (path !== '/api/v1/timer/start' && status && status.session_id) {
+    if (conditioned && path !== '/api/v1/timer/start' && status && status.session_id) {
       mutationValues.if_session_id = status.session_id;
     }
-    return mutate(path, mutationValues);
+    // A command that gets no answer in time has an unknown outcome: the page
+    // reads the status, never resends.
+    return mutate(path, mutationValues, 'POST', requestTimeout());
   }
 
   function setConnection(mode, text) {
@@ -284,20 +304,34 @@
     return Boolean(status && online && now - receivedAt <= statusFreshnessMs);
   }
 
+  // One card at a time: an unanswered command, then a lost connection, then
+  // the emergency input. None of them hides or disables Unlock now.
   function updateConnectionHealth() {
     const age = performance.now() - (status ? receivedAt : pageStartedAt);
     const stale = connectionFailed || age > statusFreshnessMs;
     const intentionalPause = (busy && liveSuspended) || $('reconnectDialog').classList.contains('show');
-    $('connectionWarning').classList.toggle('hidden', !stale || intentionalPause);
+    const emergency = !stale && !unconfirmed && Boolean(status && status.emergency_input_active);
+    $('connectionWarning').classList.toggle('hidden', !(unconfirmed || emergency || (stale && !intentionalPause)));
+    $('connectionWarning').classList.toggle('caution', Boolean(unconfirmed));
+    $('connectionRetry').classList.toggle('hidden', emergency);
+    $('timerDial').classList.toggle('stale', stale);
+    if (unconfirmed) {
+      setText('connectionWarningTitle', t('Command not confirmed'));
+      setText('connectionWarningMessage', t(NO_ANSWER));
+    } else if (emergency) {
+      setText('connectionWarningTitle', t('Emergency input is active'));
+      setText('connectionWarningMessage', t('The emergency input is active. The lock output is forced open and a timer cannot start.'));
+    }
     if (!stale) return;
     online = false;
-    setText('connectionWarningTitle', t(status ? 'Connection lost' : 'Timer status unavailable'));
-    setText('connectionWarningMessage', status
-      ? t('Last reply {seconds} s ago. The timer keeps running on its own; use the physical emergency release if needed.', { seconds: Math.round(age / 1000) })
-      : t('Reconnect to the timer to confirm its state. Use the physical emergency release if needed.'));
+    if (!unconfirmed) {
+      setText('connectionWarningTitle', t(status ? 'Connection lost' : 'Timer status unavailable'));
+      setText('connectionWarningMessage', status
+        ? t('Last reply {seconds} s ago. The timer keeps running on its own; use the physical emergency release if needed.', { seconds: Math.round(age / 1000) })
+        : t('Reconnect to the timer to confirm its state. Use the physical emergency release if needed.'));
+    }
     setText('stateBadge', t('UNKNOWN'));
     $('stateBadge').className = 'badge paused';
-    setText('stateTitle', t('Waiting for current timer status'));
     setText('safetyNote', t('The current lock state is not confirmed.'));
     if (!intentionalPause) {
       setConnection('offline', 'Status unavailable');
@@ -379,6 +413,7 @@
       updateConnectionHealth();
       renderRelayAvailability();
       updateRelayControls(busy || !online || !status, Boolean(status && status.state === 'open'));
+      updateAdjust();
     }
     const remaining = estimatedRemaining();
     const fresh = statusIsFresh();
@@ -485,7 +520,10 @@
     online = true;
     connectionFailed = false;
     receivedAt = performance.now();
-    $('connectionWarning').classList.add('hidden');
+    if (noAnswerShownAt && receivedAt - noAnswerShownAt >= 10000) {
+      noAnswerShownAt = 0;
+      if ($('actionError').textContent === t(NO_ANSWER)) setText('actionError', '');
+    }
     sessionDuration = next.session_duration_ms || next.remaining_ms || 0;
     if (next.state === 'open') sessionDuration = 0;
     if (previous && previous.state !== 'open' && next.state === 'open' &&
@@ -497,14 +535,13 @@
     }
 
     // Someone else may control the timer while a share link is active.
-    $('sharedBadge').classList.toggle('hidden', !(Number(next.share_links_active) > 0));
     applySharedView(Number(next.share_links_active) > 0);
     const emergencyActive = Boolean(next.emergency_input_active);
-    setText('stateTitle', emergencyActive ? t('Emergency input is active') : '');
     updateNotice?.status({ version: next.version, state: next.state });
     setText('stateBadge', t(emergencyActive ? 'INTERLOCK OPEN' : next.sealed ? 'CONTROLS LOCKED' : next.state.toUpperCase()));
     $('stateBadge').className = `badge ${emergencyActive ? 'emergency' : next.sealed ? 'sealed' : next.state}`;
     document.documentElement.dataset.state = next.sealed ? 'sealed' : next.state;
+    $('appView').classList.remove('awaiting-status');
     document.querySelectorAll('[data-open-only]').forEach((element) => {
       if (element.id !== 'fixedDuration' && element.id !== 'randomFields') element.classList.toggle('hidden', next.state !== 'open');
     });
@@ -522,9 +559,8 @@
     $('sealedNotice').classList.toggle('hidden', !next.sealed || next.state === 'open');
     syncDurationMode();
     setText('pauseButton', t(next.state === 'paused' ? 'Resume' : 'Pause'));
-    setText('safetyNote', t(emergencyActive
-      ? 'The emergency input is active. The lock output is forced open and a timer cannot start.'
-      : next.sealed
+    // The emergency input is stated once, in the card above the dial.
+    setText('safetyNote', emergencyActive ? '' : t(next.sealed
       ? 'Software controls are locked until expiry. The emergency input still commands release.'
       : next.state === 'open'
         ? 'The lock is unlocked.'
@@ -547,6 +583,7 @@
     setText('deviceId', next.device_id.toUpperCase());
     setText('deviceMac', (next.station_mac || '—').toUpperCase());
     setText('deviceBrandName', next.device_name || 'Smart Timer');
+    setText('deviceNameValue', next.device_name || 'Smart Timer');
     document.title = `${next.device_name || t('Smart Timer')} · ${t('Smart Timer')}`;
     renderBrandSubtitle();
     if (!deviceNameDirty) $('deviceName').value = next.device_name || 'Smart Timer';
@@ -585,7 +622,7 @@
         : next.ap_running ? 'Recovery AP' : 'Target network'));
     setText('connectedSsid', activeNetwork);
     setText('wifiSignal', next.station_connected ? `${next.rssi_dbm} dBm` : '—');
-    setText('emergencyInput', t(emergencyActive ? 'ACTIVE — start blocked' : 'Ready'));
+    setText('emergencyInput', t(emergencyActive ? 'ACTIVE — start blocked' : 'Not active'));
     const bluetoothSupported = next.chip_family === 'ESP32-C3';
     $('bluetoothSection').classList.toggle('hidden', !bluetoothSupported);
     if (!bluetoothSupported) $('relaySection').classList.add('hidden');
@@ -649,7 +686,9 @@
         ? 'AP Mode'
         : next.ap_running ? 'Recovery AP' : 'Reconnecting';
     setConnection(next.station_connected || next.ap_running ? 'online' : '', connectionMode);
-    $('onboardingBanner').classList.toggle('hidden', onboardingDismissed || next.wifi_state !== 'standalone' || Boolean(next.saved_ssid));
+    $('onboardingBanner').classList.toggle('hidden', onboardingDismissed || next.state !== 'open' ||
+      next.wifi_state !== 'standalone' || Boolean(next.saved_ssid));
+    updateConnectionHealth();
     updateControls();
     if (next.chip_family === 'ESP32-C3' && relaySupported !== false && !relayCache &&
         !relayPollHandle && !relayRequestBusy) refreshRelay();
@@ -662,11 +701,27 @@
 
   function updateControls() {
     renderRelayAvailability();
-    const unavailable = busy || !online || !status;
+    // Other commands wait while a release is pending; Unlock now itself never does.
+    const unavailable = busy || releasing > 0 || !online || !status;
     const timerOpen = Boolean(status && status.state === 'open');
     $('startButton').disabled = unavailable || Boolean(status.emergency_input_active) || updateDownloading();
     $('pauseButton').disabled = unavailable || status.sealed;
-    $('stopButton').disabled = unavailable || status.sealed;
+    // Unlock now is withheld only when a fresh status says the timer is open
+    // or its controls are locked (the timer refuses release then). A stale or
+    // missing status, a pending command or a pending release never hides or
+    // disables it: the timer decides.
+    const unconfirmedState = !$('connectionWarning').classList.contains('hidden') && (!online || Boolean(unconfirmed));
+    const lockedNow = Boolean(status && status.sealed && statusIsFresh() && !unconfirmed);
+    const offerRelease = status ? !lockedNow && (status.state !== 'open' || unconfirmedState) : unconfirmedState;
+    $('stopButton').classList.toggle('hidden', !offerRelease);
+    $('stopButton').disabled = false;
+    $('activeControls').classList.toggle('hidden', !offerRelease && !(status && status.state !== 'open'));
+    // The drawer's own Unlock now (narrow screens) follows the page's button.
+    $('drawerUnlock').classList.toggle('hidden', !offerRelease);
+    $('drawerUnlock').disabled = false;
+    $('settingsLockedNote').classList.toggle('hidden', !offerRelease && !(status && status.state !== 'open'));
+    syncModalState();
+    if (!status) ['pauseButton', 'sealButton'].forEach((id) => $(id).classList.add('hidden'));
     $('sealButton').disabled = unavailable || status.sealed || status.state !== 'running';
     $('allowPauseToggle').disabled = $('allowLockToggle').disabled = unavailable || !timerOpen || sessionControlsBusy;
     $('maxDurationHours').disabled = $('maxDurationMinutes').disabled = $('maxDurationButton').disabled =
@@ -694,11 +749,19 @@
     $('otaButton').disabled = unavailable || !timerOpen || !otaReady() || !$('firmwareFile').files.length;
     $('otaWithoutPressToggle').disabled = unavailable || otaPressBusy;
     $('confirmAccept').disabled = busy;
-    document.querySelectorAll('[data-adjust]').forEach((button) => {
-      button.disabled = unavailable || status.sealed;
-    });
+    updateAdjust();
     document.querySelectorAll('.network-option').forEach((button) => {
       button.disabled = unavailable || !timerOpen;
+    });
+  }
+
+  // Add is offered only while the result stays within the maximum timer
+  // length, as the timer enforces it. Deduct is never limited by it.
+  function updateAdjust() {
+    document.querySelectorAll('[data-adjust]').forEach((button) => {
+      const delta = Number(button.dataset.adjust);
+      button.disabled = busy || !online || !status || status.sealed ||
+        (delta > 0 && estimatedRemaining() + delta > maxDurationMs());
     });
   }
 
@@ -709,12 +772,15 @@
 
   async function refresh() {
     const sequence = ++requestSequence;
+    const started = performance.now();
     try {
-      const next = await request('/api/v1/status');
+      const next = await request('/api/v1/status', { signal: requestTimeout() });
       if (sequence >= latestRenderedSequence) {
         latestRenderedSequence = sequence;
         pollBackoffUntil = 0;
-        render(next);
+        // Only a frame render() accepts (not an older one) clears the card.
+        const confirms = Boolean(unconfirmed) && started >= unconfirmed;
+        if (render(next) !== false && confirms) settleUnconfirmed();
       }
     } catch (error) {
       online = false;
@@ -807,6 +873,7 @@
     source.onopen = () => {
       if (liveSource !== source || liveSuspended) return;
       liveOpen = true;
+      liveOpenedAt = performance.now();
       stopPolling();
       setText('liveUpdatesMessage', t('Live — REST polling is paused for this page.'));
     };
@@ -814,7 +881,11 @@
       if (liveSource !== source || liveSuspended) return;
       try {
         const next = JSON.parse(event.data);
-        render(next);
+        // Like the REST read's started >= unconfirmed: an event confirms only
+        // from a stream opened after the command went unanswered, or once
+        // events already in flight then have been delivered (2 s later).
+        const confirms = Boolean(unconfirmed) && (liveOpenedAt >= unconfirmed || performance.now() - unconfirmed >= 2000);
+        if (render(next) !== false && confirms) settleUnconfirmed();
       } catch (error) {
         useRestFallback('A live update was invalid. REST polling resumed; reconnecting automatically.');
       }
@@ -845,13 +916,53 @@
         await refresh();
       }
     } catch (error) {
-      if (error.code === 'maximum_duration_reached') {
-        showDurationLimit();
-      } else {
-        setText('actionError', error.message);
-      }
+      commandFailed(error);
     } finally {
       setBusy(false);
+    }
+  }
+
+  // No HTTP answer (network failure or the 10 s limit) means the outcome is
+  // unknown: the card says so until a status read arrives; the page reads the
+  // status once and never resends the command.
+  // A refusal from the timer is shown as the timer worded it.
+  // A status read after an unanswered command: the card goes, and the line
+  // under the buttons keeps the warning while the person checks the time.
+  function confirmState() {
+    if (!unconfirmed) return;
+    unconfirmed = 0;
+    noAnswerShownAt = performance.now();
+    setText('actionError', t(NO_ANSWER));
+  }
+
+  function settleUnconfirmed() {
+    confirmState();
+    updateConnectionHealth();
+    updateControls();
+  }
+
+  // A 5xx (for example 503 response_unavailable) did not confirm the command
+  // either: it is handled like no answer.
+  function answered(error) {
+    return Boolean(error.status && error.status < 500);
+  }
+
+  function commandFailed(error) {
+    if (!answered(error)) {
+      unconfirmed = performance.now();
+      setText('actionError', '');
+      updateConnectionHealth();
+      updateControls();
+      refresh();
+    } else if (error.code === 'maximum_duration_reached') {
+      showDurationLimit();
+    } else if (error.code === 'release_not_allowed') {
+      setText('actionError', t("The timer's controls are locked. It opens when its time ends; use the physical emergency release if needed."));
+    } else if (error.code === 'stale_session' || error.code === 'stale_boot') {
+      // The page's status was behind the timer's: say so plainly.
+      setText('actionError', t(error.code === 'stale_boot' ? 'The timer restarted. Please try again.' : 'The timer state changed. Please try again.'));
+    } else {
+      setText('actionError', error.message);
     }
   }
 
@@ -1035,11 +1146,20 @@
     const guideOpen = $('hardwareGuide').classList.contains('show');
     const confirmationOpen = $('confirmDialog').classList.contains('show');
     const reconnectOpen = $('reconnectDialog').classList.contains('show');
-    document.querySelector('.shell').inert = settingsOpen || guideOpen || confirmationOpen || reconnectOpen;
+    // Docked: open beside a session on a wide screen, so not modal.
+    const docked = settingsOpen && wideDrawer.matches && !$('stopButton').classList.contains('hidden');
+    const modalSettings = settingsOpen && !docked;
+    const undocked = drawerDocked && !docked;
+    drawerDocked = docked;
+    document.documentElement.classList.toggle('drawer-docked', docked);
+    $('settingsPanel').setAttribute('aria-modal', String(!docked));
+    document.querySelector('.shell').inert = modalSettings || guideOpen || confirmationOpen || reconnectOpen;
     $('settingsPanel').inert = guideOpen || confirmationOpen || reconnectOpen;
     $('hardwareGuide').inert = confirmationOpen || reconnectOpen;
     $('confirmDialog').inert = reconnectOpen;
-    document.body.classList.toggle('panel-open', settingsOpen || guideOpen || confirmationOpen || reconnectOpen);
+    document.body.classList.toggle('panel-open', modalSettings || guideOpen || confirmationOpen || reconnectOpen);
+    // Turning modal (the session ended) with focus on the page: move it in.
+    if (undocked && modalSettings && !$('settingsPanel').inert && !$('settingsPanel').contains(document.activeElement)) $('settingsClose').focus();
   }
 
   function openHardwareGuide(trigger) {
@@ -1145,9 +1265,18 @@
     applySharedView(true);
   });
 
-  ['sharedBadge', 'relayStatusBadge'].forEach(id => $(id).addEventListener('click', (event) => {
-    openSettings(event.currentTarget);
-    setTimeout(() => $('relaySection').scrollIntoView({ block: 'start', behavior: 'smooth' }), 150);
+  // Shortcuts into Settings open their section before scrolling to it.
+  function openSettingsSection(trigger, id, delay = 50) {
+    openSettings(trigger);
+    $(id).open = true;
+    // The session line stays at the top while the drawer scrolls: land below it.
+    const note = $('settingsLockedNote');
+    $(id).closest('.settings-scroll').style.scrollPaddingTop = note.classList.contains('hidden') ? '' : `${note.offsetHeight}px`;
+    setTimeout(() => $(id).scrollIntoView({ behavior: 'smooth', block: 'start' }), delay);
+  }
+
+  ['relayStatusBadge'].forEach(id => $(id).addEventListener('click', (event) => {
+    openSettingsSection(event.currentTarget, 'relaySection', 150);
   }));
 
   ['settingsOpen', 'footerSettings'].forEach((id) => {
@@ -1157,8 +1286,7 @@
   $('hardwareGuideClose').addEventListener('click', () => closeHardwareGuide());
   $('hardwareGuideBackdrop').addEventListener('click', () => closeHardwareGuide());
   ['connectionShortcut'].forEach((id) => $(id).addEventListener('click', (event) => {
-    openSettings(event.currentTarget);
-    setTimeout(() => $('networkSection').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    openSettingsSection(event.currentTarget, 'networkSection');
   }));
   $('settingsClose').addEventListener('click', closeSettings);
   $('settingsBackdrop').addEventListener('click', closeSettings);
@@ -1186,6 +1314,7 @@
     document.title = `${status?.device_name || t('Smart Timer')} · ${t('Smart Timer')}`;
     renderBrandSubtitle();
     lastCompletionSecond = -1;
+    renderMaxDurationNote();
     if (eventsCache) renderEvents(eventsCache.events || []);
     if (relayCache) renderRelay(relayCache);
     updateConnectionHealth();
@@ -1207,7 +1336,7 @@
       if ($('reconnectDialog').classList.contains('show')) trapFocus($('reconnectDialog'), event);
       else if ($('confirmDialog').classList.contains('show')) trapFocus($('confirmDialog'), event);
       else if ($('hardwareGuide').classList.contains('show')) trapFocus($('hardwareGuide'), event);
-      else if ($('settingsPanel').classList.contains('show')) trapFocus($('settingsPanel'), event);
+      else if ($('settingsPanel').classList.contains('show') && !drawerDocked) trapFocus($('settingsPanel'), event);
     }
   });
 
@@ -1219,7 +1348,6 @@
       const maximumMinutes = Number($('randomMax').value);
       if (!Number.isFinite(minimumMinutes) || !Number.isFinite(maximumMinutes) ||
           minimumMinutes <= 0 || maximumMinutes < minimumMinutes || maximumMinutes > maxDurationMinutes()) {
-        if (minimumMinutes > maxDurationMinutes() || maximumMinutes > maxDurationMinutes()) showDurationLimit();
         setText('actionError', t('Choose a random range between 1 minute and {duration}, with the minimum no greater than the maximum.', { duration: maxDurationText() }));
         return;
       }
@@ -1230,7 +1358,6 @@
     } else {
       const seconds = Number($('hours').value) * 3600 + Number($('minutes').value) * 60 + Number($('seconds').value);
       if (!Number.isFinite(seconds) || seconds <= 0 || seconds > maxDurationSeconds()) {
-        if (seconds > maxDurationSeconds()) showDurationLimit();
         setText('actionError', t('Choose a duration between 1 second and {duration}.', { duration: maxDurationText() }));
         return;
       }
@@ -1243,7 +1370,43 @@
     const action = status.state === 'paused' ? 'resume' : 'pause';
     return timerMutation(`/api/v1/timer/${action}`);
   }));
-  $('stopButton').addEventListener('click', () => runAction(() => timerMutation('/api/v1/timer/release')));
+  // Unlock now does not wait for other commands and can be pressed again while
+  // a release is pending: each press is its own request with a new operation
+  // id. Nothing resends it automatically.
+  // Both Unlock now buttons (the page's and the drawer's) send this release.
+  async function release() {
+    const sequence = ++requestSequence;
+    try {
+      releasing += 1;
+      setText('stopButton', t('Unlocking…'));
+      setText('drawerUnlock', t('Unlocking…'));
+      setText('actionError', '');
+      updateControls();
+      const next = await timerMutation('/api/v1/timer/release');
+      if (next && typeof next === 'object' && typeof next.remaining_ms === 'number') {
+        latestRenderedSequence = Math.max(latestRenderedSequence, sequence);
+        render(next);
+      } else {
+        await refresh();
+      }
+    } catch (error) {
+      commandFailed(error);
+      // A refusal (for example another session started meanwhile): show it and
+      // read the status, so the next press carries the current session.
+      if (answered(error)) refresh();
+    } finally {
+      releasing -= 1;
+      if (!releasing) {
+        setText('stopButton', t('Unlock now'));
+        setText('drawerUnlock', t('Unlock now'));
+      }
+      updateControls();
+    }
+  }
+  $('stopButton').addEventListener('click', release);
+  $('drawerUnlock').addEventListener('click', release);
+  if (wideDrawer.addEventListener) wideDrawer.addEventListener('change', syncModalState);
+  else if (wideDrawer.addListener) wideDrawer.addListener(syncModalState);
 
   function openSealDialog() {
     if (!status || status.sealed || status.state !== 'running') return;
@@ -1357,6 +1520,20 @@
     }
     if (Number($('randomMax').value) > maxDurationMinutes()) $('randomMax').value = String(maxDurationMinutes());
     if (Number($('randomMin').value) > Number($('randomMax').value)) $('randomMin').value = $('randomMax').value;
+    renderMaxDurationNote();
+  }
+
+  // State the owner's maximum up front, and do not offer presets above it.
+  function renderMaxDurationNote() {
+    setText('maxDurationValue', maxDurationText());
+    document.querySelectorAll('[data-max-note]').forEach((note) => {
+      note.classList.toggle('hidden', maxDurationMs() >= 86400000);
+      note.textContent = t('Maximum timer length: {duration}', { duration: maxDurationText() });
+    });
+    document.querySelectorAll('[data-preset]').forEach((button) => {
+      button.disabled = Number(button.dataset.preset) > maxDurationMinutes();
+    });
+    updateAdjust();
   }
 
   // Lowering saves at once. Raising needs the Reset press the timer just saw
@@ -1460,18 +1637,12 @@
     });
   });
 
-  $('onboardingSettings').addEventListener('click', (event) => {
-    openSettings(event.currentTarget);
-    setTimeout(() => $('networkSection').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  });
+  $('onboardingSettings').addEventListener('click', (event) => openSettingsSection(event.currentTarget, 'networkSection'));
   $('onboardingDismiss').addEventListener('click', () => {
     onboardingDismissed = true;
     $('onboardingBanner').classList.add('hidden');
   });
-  $('recoverySettings').addEventListener('click', (event) => {
-    openSettings(event.currentTarget);
-    setTimeout(() => $('networkSection').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  });
+  $('recoverySettings').addEventListener('click', (event) => openSettingsSection(event.currentTarget, 'networkSection'));
   $('recoveryUseApMode').addEventListener('click', () => {
     $('apMode').checked = true;
     networkModeDirty = true;
@@ -2163,7 +2334,12 @@
   }
 
   function renderRelayAvailability() {
-    const availability = relayAvailability(relayCache, relayStatusIsFresh());
+    let availability = relayAvailability(relayCache, relayStatusIsFresh());
+    // While a share link is live, SHARED takes the relay chip's place, so the
+    // status row stays one line.
+    if ((!availability || availability.kind === 'open') && Number(status && status.share_links_active) > 0) {
+      availability = { label: 'SHARED', kind: 'shared', detail: availability ? availability.detail : 'Connected' };
+    }
     const badge = $('relayStatusBadge');
     badge.classList.toggle('hidden', !availability);
     if (!availability) return;
@@ -2335,8 +2511,8 @@
     // up to 15 s later; reflect the relay's own count on the page at once.
     if (status && 'share_links_active' in status) {
       status.share_links_active = relay.enabled ? Number(relay.live_links) || 0 : 0;
-      $('sharedBadge').classList.toggle('hidden', !(status.share_links_active > 0));
       applySharedView(status.share_links_active > 0);
+      renderRelayAvailability();
       renderBrandSubtitle();
     }
     renderRelayLinks();
@@ -2940,6 +3116,7 @@
     // The notice only points at the Firmware section's own check and dialog.
     view: () => {
       openSettings($('settingsOpen'));
+      $('firmwareSection').open = true;
       setTimeout(() => {
         $('githubUpdates').scrollIntoView({ behavior: 'smooth', block: 'start' });
         $('githubUpdates').querySelector('[data-update-check]').click();
